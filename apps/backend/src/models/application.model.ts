@@ -1,0 +1,101 @@
+// file to create the schema for the application model
+
+// importing the required modules
+import mongoose, { Document, Schema } from "mongoose";
+
+export type ApplicationMethod = "direct" | "email" | "external_portal";
+
+export type ApplicationResult = "submitted" | "prepared" | "failed";
+
+export interface ApplicationDocument extends Document {
+  userId: mongoose.Types.ObjectId;
+  jobId: mongoose.Types.ObjectId;
+  matchId: mongoose.Types.ObjectId;
+  resumeProfileId: mongoose.Types.ObjectId;
+
+  jobSnapshot: {
+    title: string;
+    company: string;
+    description: string;
+    applicationUrl: string;
+    source: string;
+    externalId: string;
+  };
+
+  method: ApplicationMethod;
+  result: ApplicationResult;
+  resultMessage: string | null;
+  submittedAt: Date | null;
+}
+
+const applicationSchema = new Schema<ApplicationDocument>(
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+
+    jobId: {
+      type: Schema.Types.ObjectId,
+      ref: "Job",
+      required: true,
+    },
+
+    matchId: {
+      type: Schema.Types.ObjectId,
+      ref: "UserJobMatch",
+      required: true,
+    },
+
+    resumeProfileId: {
+      type: Schema.Types.ObjectId,
+      ref: "ResumeProfile",
+      required: true,
+    },
+
+    jobSnapshot: {
+      title: { type: String, required: true },
+      company: { type: String, required: true },
+      description: { type: String, required: true },
+      applicationUrl: { type: String, required: true },
+      source: { type: String, required: true },
+      externalId: { type: String, required: true },
+    },
+
+    method: {
+      type: String,
+      enum: ["direct", "email", "external_portal"],
+      required: true,
+    },
+
+    result: {
+      type: String,
+      enum: ["submitted", "prepared", "failed"],
+      required: true,
+    },
+
+    resultMessage: {
+      type: String,
+      default: null,
+    },
+
+    submittedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  },
+);
+
+// Prevent duplicate application records for the same user and job.
+applicationSchema.index({ userId: 1, jobId: 1 }, { unique: true });
+
+const ApplicationModel = mongoose.model<ApplicationDocument>(
+  "Application",
+  applicationSchema,
+);
+
+export default ApplicationModel;

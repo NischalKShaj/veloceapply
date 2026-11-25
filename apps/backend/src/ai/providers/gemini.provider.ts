@@ -37,6 +37,9 @@ class GeminiProvider implements IAIProvider {
     const response = await client.interactions.create({
       model,
       input: prompt,
+      generation_config: {
+        thinking_level: "minimal",
+      },
     });
 
     const generatedText = response.output_text;

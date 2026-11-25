@@ -6,10 +6,10 @@ import authController from "../controller/auth.controller";
 
 const router = Router();
 
-// router for register
-router.post("/register", authController.registerUser);
-
 // router for login
 router.post("/login", authController.login);
+
+// router for register
+router.post("/register", authController.registerUser);
 
 export default router;
