@@ -24,8 +24,11 @@ class AutomationController {
           requestedAt: new Date().toISOString(),
         },
         {
+          jobId: `automation-${userId}`,
           attempts: 1,
-        },
+          removeOnComplete: true,
+          removeOnFail: true,
+        }, 
       );
 
       return res.status(202).json({

@@ -5,7 +5,11 @@ import mongoose, { Document, Schema } from "mongoose";
 
 export type ApplicationMethod = "direct" | "email" | "external_portal";
 
-export type ApplicationResult = "submitted" | "prepared" | "failed";
+export type ApplicationResult =
+  | "in_progress"
+  | "submitted"
+  | "prepared"
+  | "failed";
 
 export interface ApplicationDocument extends Document {
   userId: mongoose.Types.ObjectId;
@@ -20,6 +24,7 @@ export interface ApplicationDocument extends Document {
     applicationUrl: string;
     source: string;
     externalId: string;
+    applicationEmail: string | null;
   };
 
   method: ApplicationMethod;
@@ -61,6 +66,10 @@ const applicationSchema = new Schema<ApplicationDocument>(
       applicationUrl: { type: String, required: true },
       source: { type: String, required: true },
       externalId: { type: String, required: true },
+      applicationEmail: {
+        type: String,
+        default: null,
+      },
     },
 
     method: {
@@ -71,7 +80,7 @@ const applicationSchema = new Schema<ApplicationDocument>(
 
     result: {
       type: String,
-      enum: ["submitted", "prepared", "failed"],
+      enum: ["in_progress", "submitted", "prepared", "failed"],
       required: true,
     },
 

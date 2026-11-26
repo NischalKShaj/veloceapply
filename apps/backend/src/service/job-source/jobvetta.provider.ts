@@ -116,6 +116,7 @@ class JobvettaProvider implements IJobSource {
       source: this.name,
       externalId: job.job_id,
       applicationUrl: job.url,
+      applicationEmail: null,
       postedAt: job.created_at ? new Date(job.created_at * 1000) : null,
     };
   }

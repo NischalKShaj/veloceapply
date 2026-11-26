@@ -4,18 +4,25 @@
 import dotenv from "dotenv";
 import path from "node:path";
 
-import { connectDatabase } from "backend/database";
-import AutomationWorkerService from "./workers/automation.worker.js";
-
+// Load environment variables first
 dotenv.config({
   path: path.resolve(process.cwd(), "apps/worker/.env"),
 });
 
+let stopWorker: (() => Promise<void>) | undefined;
+
 const startWorker = async () => {
   try {
+    const [{ connectDatabase }, workerModule] = await Promise.all([
+      import("backend/database"),
+      import("./workers/automation.worker.js"),
+    ]);
+
     await connectDatabase();
 
-    AutomationWorkerService.start();
+    workerModule.automationWorkerService.start();
+
+    stopWorker = () => workerModule.automationWorkerService.stop();
   } catch (error) {
     console.error("Failed to start automation worker:", error);
     process.exit(1);
@@ -23,7 +30,7 @@ const startWorker = async () => {
 };
 
 const shutdown = async () => {
-  await AutomationWorkerService.stop();
+  await stopWorker?.();
   process.exit(0);
 };
 

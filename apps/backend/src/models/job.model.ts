@@ -28,6 +28,8 @@ export interface Job {
   externalId: string;
   applicationUrl: string;
 
+  applicationEmail: string | null;
+
   postedAt: Date | null;
   discoveredAt: Date;
 
@@ -119,6 +121,13 @@ const jobSchema = new Schema<JobDocument>(
     applicationUrl: {
       type: String,
       required: true,
+    },
+
+    applicationEmail: {
+      type: String,
+      default: null,
+      lowercase: true,
+      trim: true,
     },
 
     postedAt: {

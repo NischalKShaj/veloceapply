@@ -42,46 +42,53 @@ class JobMatchingPipelineService {
     // 4. Calculate matching scores and save results.
     let qualified = 0;
     let rejected = 0;
+    let failed = 0;
 
     for (const job of jobs) {
-      const matchResult = JobMatchingService.calculateMatch(
-        job,
-        preferences,
-        resumeProfile,
-      );
+      try {
+        const matchResult = JobMatchingService.calculateMatch(
+          job,
+          preferences,
+          resumeProfile,
+        );
 
-      await UserJobMatchModel.findOneAndUpdate(
-        {
-          userId: new mongoose.Types.ObjectId(userId),
-          jobId: job._id,
-        },
-        {
-          $set: {
-            overallScore: matchResult.overallScore,
-            breakdown: matchResult.breakdown,
-            missingCandidateMandatorySkills:
-              matchResult.missingCandidateMandatorySkills,
-            missingJobRequiredSkills: matchResult.missingJobRequiredSkills,
-            matchedJobRequiredSkills: matchResult.matchedJobRequiredSkills,
-            matchedPreferredSkills: matchResult.matchedPreferredSkills,
-            isQualified: matchResult.isQualified,
-          },
-          $setOnInsert: {
+        await UserJobMatchModel.findOneAndUpdate(
+          {
             userId: new mongoose.Types.ObjectId(userId),
             jobId: job._id,
           },
-        },
-        {
-          upsert: true,
-          returnDocument: "after",
-          runValidators: true,
-        },
-      );
+          {
+            $set: {
+              overallScore: matchResult.overallScore,
+              breakdown: matchResult.breakdown,
+              missingCandidateMandatorySkills:
+                matchResult.missingCandidateMandatorySkills,
+              missingJobRequiredSkills: matchResult.missingJobRequiredSkills,
+              matchedJobRequiredSkills: matchResult.matchedJobRequiredSkills,
+              matchedPreferredSkills: matchResult.matchedPreferredSkills,
+              isQualified: matchResult.isQualified,
+            },
+            $setOnInsert: {
+              userId: new mongoose.Types.ObjectId(userId),
+              jobId: job._id,
+            },
+          },
+          {
+            upsert: true,
+            returnDocument: "after",
+            runValidators: true,
+          },
+        );
 
-      if (matchResult.isQualified) {
-        qualified++;
-      } else {
-        rejected++;
+        if (matchResult.isQualified) {
+          qualified++;
+        } else {
+          rejected++;
+        }
+      } catch (error) {
+        failed++;
+
+        console.error(`Failed to match job ${job._id}:`, error);
       }
     }
 
@@ -89,6 +96,7 @@ class JobMatchingPipelineService {
       totalJobsProcessed: jobs.length,
       qualified,
       rejected,
+      failed,
     };
   }
 }

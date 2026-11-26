@@ -16,6 +16,28 @@ interface SkillScoreResult {
 }
 
 class JobMatchingService {
+  private normalizeLocation(value: string): string {
+    return this.normalize(value)
+      .replace(/\bbangalore\b/g, "bengaluru")
+      .replace(/\bhydrabad\b/g, "hyderabad")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  private normalizeSkill(skill: string): string {
+    const normalized = this.normalize(skill);
+
+    const aliases: Record<string, string> = {
+      express: "express.js",
+      react: "react.js",
+      "rest api": "rest apis",
+      "restful api": "rest apis",
+      "restful apis": "rest apis",
+    };
+
+    return aliases[normalized] ?? normalized;
+  }
+
   private readonly weights = {
     title: 20,
     mandatorySkills: 30,
@@ -33,12 +55,19 @@ class JobMatchingService {
   private calculateTitleScore(jobTitle: string, targetRoles: string[]): number {
     if (!targetRoles.length) return 0;
 
-    const normalizedTitle = this.normalize(jobTitle);
+    const normalizeTitle = (value: string) =>
+      this.normalize(value)
+        .replace(/[^\w\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const normalizedTitle = normalizeTitle(jobTitle);
 
     const matched = targetRoles.some((role) => {
-      const normalizedRole = this.normalize(role);
+      const normalizedRole = normalizeTitle(role);
 
       return (
+        normalizedTitle === normalizedRole ||
         normalizedTitle.includes(normalizedRole) ||
         normalizedRole.includes(normalizedTitle)
       );
@@ -52,19 +81,19 @@ class JobMatchingService {
     requiredSkills: string[],
   ): SkillScoreResult {
     if (!requiredSkills.length) {
-      return { score: 100, matched: [], missing: [] };
+      return { score: 0, matched: [], missing: [] };
     }
 
     const candidateSkillSet = new Set(
-      candidateSkills.map((skill) => this.normalize(skill)),
+      candidateSkills.map((skill) => this.normalizeSkill(skill)),
     );
 
     const matched = requiredSkills.filter((skill) =>
-      candidateSkillSet.has(this.normalize(skill)),
+      candidateSkillSet.has(this.normalizeSkill(skill)),
     );
 
     const missing = requiredSkills.filter(
-      (skill) => !candidateSkillSet.has(this.normalize(skill)),
+      (skill) => !candidateSkillSet.has(this.normalizeSkill(skill)),
     );
 
     return {
@@ -78,7 +107,7 @@ class JobMatchingService {
     candidateExperience: number,
     jobMinimumExperience: number | null,
   ): number {
-    if (jobMinimumExperience === null) return 100;
+    if (jobMinimumExperience === null) return 0;
 
     const gap = jobMinimumExperience - candidateExperience;
 
@@ -93,11 +122,13 @@ class JobMatchingService {
     preferredLocations: string[],
     jobLocations: string[],
   ): number {
-    if (!jobLocations.length || !preferredLocations.length) return 100;
+    if (!jobLocations.length || !preferredLocations.length) return 0;
 
     const matched = preferredLocations.some((preferred) =>
       jobLocations.some((jobLocation) =>
-        this.normalize(jobLocation).includes(this.normalize(preferred)),
+        this.normalizeLocation(jobLocation).includes(
+          this.normalizeLocation(preferred),
+        ),
       ),
     );
 
@@ -108,7 +139,7 @@ class JobMatchingService {
     preferredModes: string[],
     jobModes: string[],
   ): number {
-    if (!jobModes.length || !preferredModes.length) return 100;
+    if (!jobModes.length || !preferredModes.length) return 0;
 
     return preferredModes.some((mode) =>
       jobModes.includes(mode as "remote" | "hybrid" | "onsite"),
@@ -121,7 +152,7 @@ class JobMatchingService {
     minimumSalaryLpa: number,
     jobSalaryMin: number | null,
   ): number {
-    if (jobSalaryMin === null) return 100;
+    if (jobSalaryMin === null) return 0;
 
     return jobSalaryMin >= minimumSalaryLpa ? 100 : 0;
   }
@@ -146,10 +177,9 @@ class JobMatchingService {
     );
 
     // Employer's preferred skills compared against the candidate's resume.
-    const jobPreferredSkills = this.calculateSkillScore(
-      candidateSkills,
-      job.preferredSkills,
-    );
+    const jobPreferredSkills = job.preferredSkills?.length
+      ? this.calculateSkillScore(candidateSkills, job.preferredSkills)
+      : { score: 0, matched: [], missing: [] };
 
     const breakdown: JobMatchBreakdown = {
       titleScore: this.calculateTitleScore(job.title, preferences.targetRoles),
@@ -179,21 +209,77 @@ class JobMatchingService {
       ),
     };
 
-    const overallScore =
-      (breakdown.titleScore * this.weights.title +
-        breakdown.mandatorySkillsScore * this.weights.mandatorySkills +
-        breakdown.preferredSkillsScore * this.weights.preferredSkills +
-        breakdown.experienceScore * this.weights.experience +
-        breakdown.locationScore * this.weights.location +
-        breakdown.workModeScore * this.weights.workMode +
-        breakdown.salaryScore * this.weights.salary) /
+    const scoringCriteria = [
+      {
+        score: breakdown.titleScore,
+        weight: this.weights.title,
+        available: preferences.targetRoles.length > 0,
+      },
+      {
+        score: breakdown.mandatorySkillsScore,
+        weight: this.weights.mandatorySkills,
+        available: job.requiredSkills.length > 0,
+      },
+      {
+        score: breakdown.preferredSkillsScore,
+        weight: this.weights.preferredSkills,
+        available: job.preferredSkills.length > 0,
+      },
+      {
+        score: breakdown.experienceScore,
+        weight: this.weights.experience,
+        available: job.experienceMin !== null,
+      },
+      {
+        score: breakdown.locationScore,
+        weight: this.weights.location,
+        available:
+          job.location.length > 0 && preferences.preferredLocations.length > 0,
+      },
+      {
+        score: breakdown.workModeScore,
+        weight: this.weights.workMode,
+        available: job.workMode.length > 0 && preferences.workMode.length > 0,
+      },
+      {
+        score: breakdown.salaryScore,
+        weight: this.weights.salary,
+        available: job.salaryMin !== null,
+      },
+    ];
+
+    const availableCriteria = scoringCriteria.filter(
+      (criteria) => criteria.available,
+    );
+
+    const totalAvailableWeight = availableCriteria.reduce(
+      (total, criteria) => total + criteria.weight,
+      0,
+    );
+
+    const dataCoverage =
+      (totalAvailableWeight /
+        Object.values(this.weights).reduce(
+          (total, weight) => total + weight,
+          0,
+        )) *
       100;
+
+    const overallScore =
+      totalAvailableWeight === 0
+        ? 0
+        : availableCriteria.reduce(
+            (total, criteria) => total + criteria.score * criteria.weight,
+            0,
+          ) / totalAvailableWeight;
 
     const missingCandidateMandatorySkills = candidateMandatorySkills.missing;
 
     const isQualified =
       overallScore >= preferences.minMatchScore &&
-      missingCandidateMandatorySkills.length === 0;
+      dataCoverage >= 60 &&
+      missingCandidateMandatorySkills.length === 0 &&
+      (job.requiredSkills.length === 0 || jobRequiredSkills.score >= 50);
 
     return {
       jobId: job._id.toString(),

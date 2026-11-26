@@ -29,11 +29,14 @@ class AutomationWorkerService {
           job.data.userId,
         );
 
+        console.log("Automation execution result:");
+        console.log(JSON.stringify(result, null, 2));
+
         return result;
       },
       {
         connection: RedisConfig,
-        concurrency: 2,
+        concurrency: 1,
       },
     );
 
@@ -61,4 +64,4 @@ class AutomationWorkerService {
   }
 }
 
-export default new AutomationWorkerService();
+export const automationWorkerService = new AutomationWorkerService();

@@ -43,14 +43,14 @@ class ApplicationService {
     }
 
     // Check for an existing application
-    const existingApplication = await ApplicationModel.findOne({
-      userId,
-      jobId: job._id,
-    });
+    // const existingApplication = await ApplicationModel.findOne({
+    //   userId,
+    //   jobId: job._id,
+    // });
 
-    if (existingApplication) {
-      throw new Error("You have already applied for this job");
-    }
+    // if (existingApplication) {
+    //   throw new Error("You have already applied for this job");
+    // }
 
     // Retrieve the user's resume
     const resume = await ResumeProfileModel.findOne({ userId });
@@ -59,12 +59,6 @@ class ApplicationService {
       throw new Error("Please upload your resume before applying");
     }
 
-    // Download the original PDF from Cloudinary
-    const resumeBuffer = await CloudinaryService.downloadResume(
-      resume.originalResume.cloudinaryPublicId,
-      resume.originalResume.fileName,
-    );
-
     return {
       job: {
         id: job._id,
@@ -72,20 +66,42 @@ class ApplicationService {
         company: job.company,
         description: job.description,
         applicationUrl: job.applicationUrl,
+        applicationEmail: job.applicationEmail,
         source: job.source,
         externalId: job.externalId,
       },
-
       match: {
         id: match._id,
         overallScore: match.overallScore,
       },
-
       resume: {
+        profileId: resume._id,
         fileName: resume.originalResume.fileName,
         mimeType: resume.originalResume.mimeType,
-        buffer: resumeBuffer,
       },
+      applicant: {
+        name: resume.personalInfo.name,
+        email: resume.personalInfo.email,
+      },
+    };
+  }
+
+  async downloadOriginalResume(userId: string) {
+    const resume = await ResumeProfileModel.findOne({ userId });
+
+    if (!resume) {
+      throw new Error("Resume not found");
+    }
+
+    const buffer = await CloudinaryService.downloadResume(
+      resume.originalResume.cloudinaryPublicId,
+      resume.originalResume.fileName,
+    );
+
+    return {
+      fileName: resume.originalResume.fileName,
+      mimeType: resume.originalResume.mimeType,
+      buffer,
     };
   }
 }
