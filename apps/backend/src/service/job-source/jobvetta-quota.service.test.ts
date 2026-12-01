@@ -4,11 +4,13 @@ import { UnrecoverableError } from "bullmq";
 
 const redisMocks = vi.hoisted(() => ({
   eval: vi.fn(),
+  get: vi.fn(),
 }));
 
 vi.mock("ioredis", () => ({
   default: class MockRedis {
     eval = redisMocks.eval;
+    get = redisMocks.get;
 
     constructor() {}
   },
@@ -19,6 +21,7 @@ import JobvettaQuotaService from "./jobvetta-quota.service.js";
 describe("JobvettaQuotaService", () => {
   beforeEach(() => {
     redisMocks.eval.mockReset();
+    redisMocks.get.mockReset();
   });
 
   afterEach(() => {
@@ -35,13 +38,13 @@ describe("JobvettaQuotaService", () => {
   });
 
   it("should block requests when the daily budget is exhausted", async () => {
-    for (let count = 1; count <= 8; count++) {
+    for (let count = 1; count <= 5; count++) {
       redisMocks.eval.mockResolvedValueOnce(count);
     }
 
     redisMocks.eval.mockResolvedValueOnce(0);
 
-    for (let count = 1; count <= 8; count++) {
+    for (let count = 1; count <= 5; count++) {
       await expect(JobvettaQuotaService.consumeRequest()).resolves.toBe(count);
     }
 
@@ -49,7 +52,7 @@ describe("JobvettaQuotaService", () => {
       UnrecoverableError,
     );
 
-    expect(redisMocks.eval).toHaveBeenCalledTimes(9);
+    expect(redisMocks.eval).toHaveBeenCalledTimes(6);
   });
 
   it("should use a UTC-based Redis key", async () => {
@@ -62,13 +65,25 @@ describe("JobvettaQuotaService", () => {
     expect(redisKey).toMatch(/^jobvetta:requests:\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("should pass the configured daily limit to Redis", async () => {
+  it("should not exceed the five-request provider allowance", async () => {
     redisMocks.eval.mockResolvedValueOnce(1);
 
     await JobvettaQuotaService.consumeRequest();
 
     const dailyLimit = redisMocks.eval.mock.calls[0][3];
 
-    expect(dailyLimit).toBe(8);
+    expect(dailyLimit).toBe(5);
+  });
+
+  it("should report the remaining daily request budget", async () => {
+    redisMocks.get.mockResolvedValueOnce("2");
+
+    await expect(
+      JobvettaQuotaService.getRemainingRequests(),
+    ).resolves.toBe(3);
+
+    expect(redisMocks.get).toHaveBeenCalledWith(
+      expect.stringMatching(/^jobvetta:requests:\d{4}-\d{2}-\d{2}$/),
+    );
   });
 });

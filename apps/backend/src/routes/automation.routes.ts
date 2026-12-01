@@ -9,5 +9,6 @@ import AutomationController from "../controller/automation.controller.js";
 const router = Router();
 
 router.post("/start", AuthMiddleware.authenticate, AutomationController.start);
+router.post("/pause", AuthMiddleware.authenticate, AutomationController.pause);
 
 export default router;

@@ -2,8 +2,8 @@
 
 // importing the required modules
 import { Request, Response } from "express";
-import ResumeService from "../service/resume.service.js";
 import AIService from "../ai/ai.service.js";
+import ResumeService from "../service/resume.service.js";
 
 class ResumeController {
   uploadResume = async (req: Request, res: Response): Promise<void> => {
@@ -52,35 +52,6 @@ class ResumeController {
       });
     }
   };
-
-  async extractProfile(req: Request, res: Response): Promise<void> {
-    try {
-      const { resumeText } = req.body;
-
-      if (!resumeText || typeof resumeText !== "string") {
-        res.status(400).json({
-          success: false,
-          message: "Resume text is required",
-        });
-        return;
-      }
-
-      const profile = await AIService.extractResumeProfile(resumeText);
-
-      res.status(200).json({
-        success: true,
-        message: "Resume profile extracted successfully",
-        data: profile,
-      });
-    } catch (error) {
-      console.error("[ResumeController] Profile extraction failed:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to extract resume profile",
-      });
-    }
-  }
 
   getResumeProfile = async (req: Request, res: Response): Promise<void> => {
     try {

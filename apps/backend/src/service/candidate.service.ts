@@ -47,6 +47,18 @@ class CandidatePreferencesService {
 
     return preferences;
   }
+
+  async setAutomationActive(userId: string, isActive: boolean) {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      throw new Error("Invalid user ID");
+    }
+
+    return CandidatePreferencesModel.findOneAndUpdate(
+      { userId: new mongoose.Types.ObjectId(userId) },
+      { $set: { isActive } },
+      { returnDocument: "after", runValidators: true },
+    );
+  }
 }
 
 export default new CandidatePreferencesService();

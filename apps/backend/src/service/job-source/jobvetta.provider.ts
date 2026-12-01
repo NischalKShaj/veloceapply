@@ -26,6 +26,7 @@ interface JobvettaSearchResponse {
 }
 
 interface JobvettaJobDetails extends JobvettaJobSummary {
+  apply_url?: string | null;
   description?: string;
   skills_required?: string[];
   preferred_qualifications?: string[];
@@ -33,6 +34,7 @@ interface JobvettaJobDetails extends JobvettaJobSummary {
   salary_min?: number | null;
   salary_max?: number | null;
   salary_currency?: string | null;
+  years_experience_numeric?: number | null;
   created_at?: number;
   experience_level?: string;
 }
@@ -111,11 +113,11 @@ class JobvettaProvider implements IJobSource {
       salaryCurrency: job.salary_currency ?? null,
       requiredSkills: job.skills_required ?? [],
       preferredSkills: job.preferred_qualifications ?? [],
-      experienceMin: null,
+      experienceMin: job.years_experience_numeric ?? null,
       experienceMax: null,
       source: this.name,
       externalId: job.job_id,
-      applicationUrl: job.url,
+      applicationUrl: job.apply_url || job.url,
       applicationEmail: null,
       postedAt: job.created_at ? new Date(job.created_at * 1000) : null,
     };
@@ -124,6 +126,15 @@ class JobvettaProvider implements IJobSource {
   async searchJobs(criteria: JobSearchCriteria): Promise<ExternalJob[]> {
     if (!criteria.targetRoles.length) {
       throw new Error("At least one target role is required");
+    }
+
+    const remainingRequests =
+      await JobvettaQuotaService.getRemainingRequests();
+
+    if (remainingRequests < 2) {
+      throw new UnrecoverableError(
+        "Jobvetta daily request budget is too low to search and retrieve job details.",
+      );
     }
 
     const params = new URLSearchParams({
@@ -158,7 +169,8 @@ class JobvettaProvider implements IJobSource {
 
     const data = (await response.json()) as JobvettaSearchResponse;
 
-    const jobsToProcess = data.jobs.slice(0, 5);
+    const detailRequestLimit = remainingRequests - 1;
+    const jobsToProcess = data.jobs.slice(0, detailRequestLimit);
 
     const results = await Promise.allSettled(
       jobsToProcess.map(async (job) => {
@@ -172,24 +184,26 @@ class JobvettaProvider implements IJobSource {
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
 
-    const unrecoverableFailure = failedResults.find(
-      (result) => result.reason instanceof UnrecoverableError,
-    );
-
-    if (unrecoverableFailure) {
-      throw unrecoverableFailure.reason;
+    for (let index = 0; index < results.length; index++) {
+      const result = results[index];
+      if (result.status === "rejected") {
+        console.error(
+          `[JobvettaProvider] Failed to fetch details for ${jobsToProcess[index].job_id}:`,
+          result.reason,
+        );
+      }
     }
 
-    if (failedResults.length > 0) {
+    const successfulResults = results.filter(
+      (result): result is PromiseFulfilledResult<ExternalJob> =>
+        result.status === "fulfilled",
+    );
+
+    if (successfulResults.length === 0 && failedResults.length > 0) {
       throw failedResults[0].reason;
     }
 
-    return results
-      .filter(
-        (result): result is PromiseFulfilledResult<ExternalJob> =>
-          result.status === "fulfilled",
-      )
-      .map((result) => result.value);
+    return successfulResults.map((result) => result.value);
   }
 }
 

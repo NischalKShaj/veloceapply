@@ -13,16 +13,22 @@ let stopWorker: (() => Promise<void>) | undefined;
 
 const startWorker = async () => {
   try {
-    const [{ connectDatabase }, workerModule] = await Promise.all([
-      import("backend/database"),
-      import("./workers/automation.worker.js"),
-    ]);
+    const [{ connectDatabase }, workerModule, schedulerModule] =
+      await Promise.all([
+        import("backend/database"),
+        import("./workers/automation.worker.js"),
+        import("backend/automation-scheduler"),
+      ]);
 
     await connectDatabase();
+    await schedulerModule.automationSchedulerService.scheduleActiveUsers();
 
     workerModule.automationWorkerService.start();
 
-    stopWorker = () => workerModule.automationWorkerService.stop();
+    stopWorker = async () => {
+      await workerModule.automationWorkerService.stop();
+      await schedulerModule.automationSchedulerService.close();
+    };
   } catch (error) {
     console.error("Failed to start automation worker:", error);
     process.exit(1);

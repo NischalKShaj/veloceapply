@@ -77,7 +77,9 @@ class CloudinaryService {
       },
     );
 
-    const response = await fetch(downloadUrl);
+    const response = await fetch(downloadUrl, {
+      signal: AbortSignal.timeout(15000),
+    });
 
     if (!response.ok) {
       throw new Error(`Cloudinary download failed: ${response.status}`);

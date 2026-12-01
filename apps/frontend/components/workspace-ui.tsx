@@ -1,0 +1,84 @@
+import type { ReactNode } from "react";
+
+export function PageHeader({
+  eyebrow,
+  title,
+  description,
+  action,
+}: {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="page-header">
+      <div>
+        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+        <h1>{title}</h1>
+        {description && <p className="page-description">{description}</p>}
+      </div>
+      {action && <div className="page-header-action">{action}</div>}
+    </div>
+  );
+}
+
+export function Alert({
+  children,
+  type = "error",
+}: {
+  children: ReactNode;
+  type?: "error" | "success" | "info";
+}) {
+  return (
+    <div className={`alert alert-${type}`} role={type === "error" ? "alert" : "status"}>
+      {children}
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="empty-state">
+      <span className="empty-mark">—</span>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+
+export function LoadingState({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="loading-state" aria-live="polite">
+      <span className="spinner" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export function StatusBadge({ status }: { status: string }) {
+  const labels: Record<string, string> = {
+    in_progress: "In progress",
+    submitted: "Submitted",
+    prepared: "Prepared",
+    failed: "Failed",
+    remote: "Remote",
+    hybrid: "Hybrid",
+    onsite: "On-site",
+  };
+
+  return (
+    <span className={`status-badge status-${status}`}>
+      {labels[status] ?? status}
+    </span>
+  );
+}

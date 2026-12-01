@@ -37,19 +37,6 @@ class AutomationOrchestratorService {
     const matchingResult =
       await JobMatchingPipelineService.matchJobsForUser(userId);
 
-    if (matchingResult.failed > 0) {
-      return {
-        discovery: discoveryResult,
-        matching: matchingResult,
-        applications: {
-          processed: 0,
-          remainingLimit: 0,
-          message:
-            "Application processing skipped because some jobs failed during matching.",
-        },
-      };
-    }
-
     // 3. Calculate today's application usage (IST).
     const now = new Date();
 
@@ -91,6 +78,12 @@ class AutomationOrchestratorService {
     const activeJobIds = await JobModel.distinct("_id", {
       isActive: true,
     });
+    const successfullyMatchedJobIds = new Set(
+      matchingResult.processedJobIds,
+    );
+    const eligibleJobIds = activeJobIds
+      .filter((jobId) => successfullyMatchedJobIds.has(jobId.toString()))
+      .map((jobId) => jobId.toString());
 
     // 4. Retrieve qualified matches above the user's minimum score.
     const qualifiedMatches = await UserJobMatchModel.find({
@@ -98,7 +91,7 @@ class AutomationOrchestratorService {
       isQualified: true,
       overallScore: { $gte: preferences.minMatchScore },
       jobId: {
-        $in: activeJobIds,
+        $in: eligibleJobIds,
         $nin: existingJobIds,
       },
     })

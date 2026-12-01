@@ -43,6 +43,7 @@ class JobMatchingPipelineService {
     let qualified = 0;
     let rejected = 0;
     let failed = 0;
+    const processedJobIds: string[] = [];
 
     for (const job of jobs) {
       try {
@@ -64,6 +65,8 @@ class JobMatchingPipelineService {
               missingCandidateMandatorySkills:
                 matchResult.missingCandidateMandatorySkills,
               missingJobRequiredSkills: matchResult.missingJobRequiredSkills,
+              missingJobPreferredSkills:
+                matchResult.missingJobPreferredSkills,
               matchedJobRequiredSkills: matchResult.matchedJobRequiredSkills,
               matchedPreferredSkills: matchResult.matchedPreferredSkills,
               isQualified: matchResult.isQualified,
@@ -79,6 +82,7 @@ class JobMatchingPipelineService {
             runValidators: true,
           },
         );
+        processedJobIds.push(job._id.toString());
 
         if (matchResult.isQualified) {
           qualified++;
@@ -94,6 +98,7 @@ class JobMatchingPipelineService {
 
     return {
       totalJobsProcessed: jobs.length,
+      processedJobIds,
       qualified,
       rejected,
       failed,

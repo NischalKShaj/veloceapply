@@ -30,7 +30,8 @@ const createJob = (overrides = {}) =>
     experienceMin: 2,
     location: ["Bengaluru, India"],
     workMode: ["remote"],
-    salaryMin: 12,
+    salaryMin: 1_200_000,
+    salaryCurrency: "INR",
     ...overrides,
   }) as unknown as JobDocument;
 
@@ -47,7 +48,10 @@ describe("JobMatchingService", () => {
 
   it("should not penalize missing salary information", () => {
     const jobWithoutSalary = createJob({ salaryMin: null });
-    const jobWithLowSalary = createJob({ salaryMin: 8 });
+    const jobWithLowSalary = createJob({
+      salaryMin: 800_000,
+      salaryCurrency: "INR",
+    });
 
     const resultWithoutSalary = JobMatchingService.calculateMatch(
       jobWithoutSalary,
@@ -63,6 +67,31 @@ describe("JobMatchingService", () => {
 
     expect(resultWithoutSalary.overallScore).toBeGreaterThan(
       resultWithLowSalary.overallScore,
+    );
+  });
+
+  it("compares INR annual salary in lakhs and ignores other currencies", () => {
+    const matchingSalary = JobMatchingService.calculateMatch(
+      createJob({ salaryMin: 1_200_000, salaryCurrency: "INR" }),
+      preferences,
+      resume,
+    );
+    const lowerSalary = JobMatchingService.calculateMatch(
+      createJob({ salaryMin: 800_000, salaryCurrency: "INR" }),
+      preferences,
+      resume,
+    );
+    const foreignSalary = JobMatchingService.calculateMatch(
+      createJob({ salaryMin: 100_000, salaryCurrency: "USD" }),
+      preferences,
+      resume,
+    );
+
+    expect(matchingSalary.breakdown.salaryScore).toBe(100);
+    expect(lowerSalary.breakdown.salaryScore).toBe(0);
+    expect(foreignSalary.breakdown.salaryScore).toBe(0);
+    expect(matchingSalary.overallScore).toBeGreaterThan(
+      lowerSalary.overallScore,
     );
   });
 
@@ -92,8 +121,102 @@ describe("JobMatchingService", () => {
     expect(result.missingCandidateMandatorySkills).toContain("MongoDB");
   });
 
-  it("should reject jobs with less than 60% data coverage", () => {
+  it("should qualify when at least 75% of required job skills match the resume", () => {
+    const result = JobMatchingService.calculateMatch(
+      createJob({
+        requiredSkills: ["Node.js", "Express.js", "MongoDB", "AWS"],
+        preferredSkills: [],
+      }),
+      preferences,
+      resume,
+    );
+
+    expect(result.breakdown.mandatorySkillsScore).toBe(75);
+    expect(result.isQualified).toBe(true);
+    expect(result.missingJobRequiredSkills).toEqual(["AWS"]);
+  });
+
+  it("should reject jobs below 75% required skill coverage", () => {
+    const result = JobMatchingService.calculateMatch(
+      createJob({
+        requiredSkills: ["Node.js", "Express.js", "MongoDB", "AWS"],
+        preferredSkills: [],
+      }),
+      { ...preferences, mandatorySkills: [] } as CandidatePreferences,
+      { skills: ["Node.js", "Express.js"] } as ResumeProfile,
+    );
+
+    expect(result.breakdown.mandatorySkillsScore).toBe(50);
+    expect(result.isQualified).toBe(false);
+  });
+
+  it("should allow up to 20% of preferred skills to be missing and retain the gaps", () => {
+    const result = JobMatchingService.calculateMatch(
+      createJob({
+        requiredSkills: ["Node.js"],
+        preferredSkills: ["Redis", "AWS", "Docker", "Kubernetes", "Terraform"],
+      }),
+      preferences,
+      {
+        skills: [
+          "Node.js",
+          "Express.js",
+          "MongoDB",
+          "Redis",
+          "AWS",
+          "Docker",
+          "Kubernetes",
+        ],
+      } as ResumeProfile,
+    );
+
+    expect(result.isQualified).toBe(true);
+    expect(result.missingJobPreferredSkills).toEqual(["Terraform"]);
+  });
+
+  it("should reject jobs with more than 20% of preferred skills missing", () => {
+    const result = JobMatchingService.calculateMatch(
+      createJob({
+        requiredSkills: ["Node.js"],
+        preferredSkills: ["Redis", "AWS", "Docker", "Kubernetes", "Terraform"],
+      }),
+      preferences,
+      {
+        skills: ["Node.js", "Express.js", "MongoDB", "Redis", "AWS", "Docker"],
+      } as ResumeProfile,
+    );
+
+    expect(result.isQualified).toBe(false);
+    expect(result.missingJobPreferredSkills).toEqual([
+      "Kubernetes",
+      "Terraform",
+    ]);
+  });
+
+  it("can qualify when required skills are present despite missing optional data", () => {
+    const jobWithCoreData = createJob({
+      preferredSkills: [],
+      experienceMin: null,
+      location: [],
+      workMode: [],
+      salaryMin: null,
+    });
+
+    const result = JobMatchingService.calculateMatch(
+      jobWithCoreData,
+      {
+        ...preferences,
+        mandatorySkills: [],
+      } as CandidatePreferences,
+      resume,
+    );
+
+    expect(result.isQualified).toBe(true);
+  });
+
+  it("rejects jobs with less than 40% data coverage", () => {
     const incompleteJob = createJob({
+      requiredSkills: [],
       preferredSkills: [],
       experienceMin: null,
       location: [],

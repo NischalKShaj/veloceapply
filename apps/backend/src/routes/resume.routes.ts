@@ -13,13 +13,6 @@ router.get(
   ResumeController.downloadOriginalResume,
 );
 
-// for extracting the profile
-router.post(
-  "/extract-profile",
-  AuthMiddleware.authenticate,
-  ResumeController.extractProfile,
-);
-
 // retrieve the authenticated user's resume profile
 router.get(
   "/profile",

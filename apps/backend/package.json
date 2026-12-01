@@ -19,6 +19,10 @@
       "types": "./dist/service/automation-orchestrator.service.d.ts",
       "default": "./dist/service/automation-orchestrator.service.js"
     },
+    "./automation-scheduler": {
+      "types": "./dist/service/automation-scheduler.service.d.ts",
+      "default": "./dist/service/automation-scheduler.service.js"
+    },
     "./database": {
       "types": "./dist/config/database.d.ts",
       "default": "./dist/config/database.js"

@@ -8,5 +8,6 @@ import userController from "../controller/user.controller";
 const router = Router();
 
 router.get("/me", authMiddleware.authenticate, userController.getProfile);
+router.patch("/me", authMiddleware.authenticate, userController.updateProfile);
 
 export default router;

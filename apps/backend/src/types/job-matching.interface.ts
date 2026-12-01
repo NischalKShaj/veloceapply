@@ -18,6 +18,7 @@ export interface JobMatchResult {
   missingCandidateMandatorySkills: string[];
 
   missingJobRequiredSkills: string[];
+  missingJobPreferredSkills: string[];
   matchedJobRequiredSkills: string[];
   matchedPreferredSkills: string[];
 

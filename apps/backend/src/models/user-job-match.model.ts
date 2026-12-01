@@ -13,6 +13,7 @@ export interface UserJobMatch extends Document {
   missingCandidateMandatorySkills: string[];
 
   missingJobRequiredSkills: string[];
+  missingJobPreferredSkills: string[];
   matchedJobRequiredSkills: string[];
   matchedPreferredSkills: string[];
   isQualified: boolean;
@@ -55,6 +56,11 @@ const userJobMatchSchema = new Schema<UserJobMatch>(
     },
 
     missingJobRequiredSkills: {
+      type: [String],
+      default: [],
+    },
+
+    missingJobPreferredSkills: {
       type: [String],
       default: [],
     },

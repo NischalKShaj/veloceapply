@@ -1,6 +1,7 @@
 // file to create the job ingestion
 
 // importing the required modules
+import ApplicationModel from "../models/application.model.js";
 import JobModel from "../models/job.model.js";
 import type { ExternalJob } from "../types/job.interface.js";
 
@@ -43,6 +44,19 @@ class JobIngestionService {
         );
 
         if (existingJob) {
+          await ApplicationModel.updateMany(
+            {
+              jobId: existingJob._id,
+              method: "external_portal",
+              result: "prepared",
+            },
+            {
+              $set: {
+                "jobSnapshot.applicationUrl": job.applicationUrl,
+              },
+            },
+          );
+
           results.updated++;
         } else {
           results.inserted++;

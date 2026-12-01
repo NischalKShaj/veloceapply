@@ -7,7 +7,6 @@ import RedisConfig from "../config/redis.config.js";
 
 export interface AutomationJobData {
   userId: string;
-  requestedAt: string;
 }
 
 const AutomationQueue = new Queue<AutomationJobData>("automation", {

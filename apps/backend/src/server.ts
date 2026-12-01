@@ -10,9 +10,10 @@ import authRoutes from "./routes/auth.routes";
 import userRoutes from "./routes/user.route";
 import resumeRoutes from "./routes/resume.routes";
 import candidateRoutes from "./routes/candidate.routes";
-import jobDiscoveryRoute from "./routes/job-discovery.route";
-import jobMatchingRoutes from "./routes/job-matching.routes.js";
 import automationRoute from "./routes/automation.routes";
+import jobRoutes from "./routes/job.routes.js";
+import applicationRoutes from "./routes/application.routes.js";
+import dashboardRoutes from "./routes/dashboard.routes.js";
 
 // setting up the db
 import { connectDatabase } from "./config/database";
@@ -38,8 +39,9 @@ app.get("/api/health", (_req, res) => {
 // main api's
 app.use("/auth", authRoutes);
 app.use("/automation", automationRoute);
-app.use("/jobs/discover", jobDiscoveryRoute);
-app.use("/jobs/match", jobMatchingRoutes);
+app.use("/jobs", jobRoutes);
+app.use("/applications", applicationRoutes);
+app.use("/dashboard", dashboardRoutes);
 app.use("/preferences", candidateRoutes);
 app.use("/resumes", resumeRoutes);
 app.use("/users", userRoutes);

@@ -15,7 +15,7 @@ export interface ApplicationDocument extends Document {
   userId: mongoose.Types.ObjectId;
   jobId: mongoose.Types.ObjectId;
   matchId: mongoose.Types.ObjectId;
-  resumeProfileId: mongoose.Types.ObjectId;
+  resumeProfileId: mongoose.Types.ObjectId | null;
 
   jobSnapshot: {
     title: string;
@@ -56,7 +56,7 @@ const applicationSchema = new Schema<ApplicationDocument>(
     resumeProfileId: {
       type: Schema.Types.ObjectId,
       ref: "ResumeProfile",
-      required: true,
+      default: null,
     },
 
     jobSnapshot: {

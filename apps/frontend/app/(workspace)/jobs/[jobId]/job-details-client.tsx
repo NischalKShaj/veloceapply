@@ -1,0 +1,347 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import {
+  Alert,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+} from "@/components/workspace-ui";
+import { getJobDetails, type JobDetails } from "@/lib/api";
+
+const scoreLabels: [keyof JobDetails["breakdown"], string][] = [
+  ["titleScore", "Role title"],
+  ["mandatorySkillsScore", "Mandatory skills"],
+  ["preferredSkillsScore", "Preferred skills"],
+  ["experienceScore", "Experience"],
+  ["locationScore", "Location"],
+  ["workModeScore", "Work mode"],
+  ["salaryScore", "Salary"],
+];
+
+function formatSalary(job: JobDetails) {
+  if (job.salaryMin === null && job.salaryMax === null) {
+    return "Not provided";
+  }
+
+  const minimum = job.salaryMin?.toLocaleString() ?? "—";
+  const maximum = job.salaryMax?.toLocaleString() ?? "—";
+  const range =
+    job.salaryMin !== null && job.salaryMax !== null
+      ? `${minimum}–${maximum}`
+      : job.salaryMin !== null
+        ? `${minimum}+`
+        : `Up to ${maximum}`;
+
+  return `${job.salaryCurrency ? `${job.salaryCurrency} ` : ""}${range}`;
+}
+
+function formatExperience(job: JobDetails) {
+  if (job.experienceMin === null && job.experienceMax === null) {
+    return "Not specified";
+  }
+  if (job.experienceMin === null) return `Up to ${job.experienceMax} years`;
+  if (job.experienceMax === null) return `${job.experienceMin}+ years`;
+  return `${job.experienceMin}–${job.experienceMax} years`;
+}
+
+function SkillSection({
+  title,
+  skills,
+  emptyMessage,
+  tone = "neutral",
+}: {
+  title: string;
+  skills: string[];
+  emptyMessage: string;
+  tone?: "neutral" | "matched" | "missing";
+}) {
+  const toneClass =
+    tone === "matched"
+      ? "skill-match"
+      : tone === "missing"
+        ? "skill-missing"
+        : "";
+
+  return (
+    <section className="job-detail-section">
+      <h3>{title}</h3>
+      {skills.length > 0 ? (
+        <div className="skill-list">
+          {skills.map((skill) => (
+            <span
+              className={`skill-chip ${toneClass}`.trim()}
+              key={skill}
+            >
+              {skill}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="muted-copy">{emptyMessage}</p>
+      )}
+    </section>
+  );
+}
+
+export default function JobDetailsClient({ jobId }: { jobId: string }) {
+  const [job, setJob] = useState<JobDetails | null>(null);
+  const [loadedJobId, setLoadedJobId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    getJobDetails(jobId).then(
+      (details) => {
+        if (!active) return;
+        setJob(details);
+        setLoadedJobId(jobId);
+        setError("");
+      },
+      (requestError: unknown) => {
+        if (!active) return;
+        setLoadedJobId(jobId);
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Unable to load job details.",
+        );
+      },
+    ).finally(() => {
+      if (active) setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [jobId]);
+
+  async function retry() {
+    setLoading(true);
+    setError("");
+    try {
+      setJob(await getJobDetails(jobId));
+      setLoadedJobId(jobId);
+    } catch (requestError) {
+      setJob(null);
+      setLoadedJobId(jobId);
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to load job details.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const isCurrentJobLoaded = loadedJobId === jobId;
+  const currentJob = isCurrentJobLoaded ? job : null;
+  const currentError = isCurrentJobLoaded ? error : "";
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="JOB DETAILS"
+        title={currentJob?.title ?? "Job details"}
+        description={currentJob?.company}
+        action={
+          <Link className="button button-secondary" href="/jobs">
+            Back to jobs
+          </Link>
+        }
+      />
+
+      {(loading || !isCurrentJobLoaded) && (
+        <LoadingState label="Loading job details…" />
+      )}
+      {!loading && currentError && (
+        <Alert>
+          {currentError}{" "}
+          <button className="text-button" onClick={() => void retry()}>
+            Try again
+          </button>
+        </Alert>
+      )}
+
+      {!loading && currentJob && (
+        <div className="job-detail-layout">
+          <article className="content-card job-detail-content">
+            <div className="job-detail-heading">
+              <div>
+                <p className="eyebrow">POSITION</p>
+                <h2>{currentJob.title}</h2>
+                <p className="job-detail-company">{currentJob.company}</p>
+              </div>
+              <span
+                className={`status-badge ${
+                  currentJob.isQualified
+                    ? "status-qualified"
+                    : "status-unqualified"
+                }`}
+              >
+                {currentJob.isQualified ? "Qualified" : "Not qualified"}
+              </span>
+            </div>
+
+            <div className="job-meta">
+              {currentJob.location.map((location) => (
+                <span className="plain-chip" key={location}>
+                  {location}
+                </span>
+              ))}
+              {currentJob.workMode.map((mode) => (
+                <StatusBadge key={mode} status={mode} />
+              ))}
+              {currentJob.employmentType && (
+                <span className="plain-chip">{currentJob.employmentType}</span>
+              )}
+              {currentJob.application && (
+                <StatusBadge status={currentJob.application.status} />
+              )}
+            </div>
+
+            <div className="job-detail-facts">
+              <div>
+                <span>Salary</span>
+                <strong>{formatSalary(currentJob)}</strong>
+              </div>
+              <div>
+                <span>Experience</span>
+                <strong>{formatExperience(currentJob)}</strong>
+              </div>
+              <div>
+                <span>Posted</span>
+                <strong>
+                  {currentJob.postedAt
+                    ? new Date(currentJob.postedAt).toLocaleDateString()
+                    : "Date unavailable"}
+                </strong>
+              </div>
+            </div>
+
+            <section className="job-detail-section">
+              <h3>Full description</h3>
+              <p className="job-detail-description">
+                {currentJob.description || "No description was provided."}
+              </p>
+            </section>
+
+            <SkillSection
+              title="Required skills"
+              skills={currentJob.requiredSkills}
+              emptyMessage="No required skills listed."
+            />
+            <SkillSection
+              title="Preferred skills"
+              skills={currentJob.preferredSkills}
+              emptyMessage="No preferred skills listed."
+            />
+            {currentJob.matchedRequiredSkills.length > 0 && (
+              <SkillSection
+                title="Matched required skills"
+                skills={currentJob.matchedRequiredSkills}
+                emptyMessage=""
+                tone="matched"
+              />
+            )}
+            {currentJob.missingRequiredSkills.length > 0 && (
+              <SkillSection
+                title="Missing job-required skills"
+                skills={currentJob.missingRequiredSkills}
+                emptyMessage=""
+                tone="missing"
+              />
+            )}
+            {currentJob.matchedPreferredSkills.length > 0 && (
+              <SkillSection
+                title="Matched preferred skills"
+                skills={currentJob.matchedPreferredSkills}
+                emptyMessage=""
+                tone="matched"
+              />
+            )}
+            {currentJob.missingPreferredSkills.length > 0 && (
+              <SkillSection
+                title="Missing preferred skills"
+                skills={currentJob.missingPreferredSkills}
+                emptyMessage=""
+                tone="missing"
+              />
+            )}
+            {currentJob.missingCandidateMandatorySkills.length > 0 && (
+              <SkillSection
+                title="Your missing mandatory skills"
+                skills={currentJob.missingCandidateMandatorySkills}
+                emptyMessage=""
+                tone="missing"
+              />
+            )}
+          </article>
+
+          <aside className="job-detail-sidebar">
+            <section className="content-card job-detail-match">
+              <p className="eyebrow">YOUR MATCH</p>
+              <strong className="job-detail-score">
+                {currentJob.matchScore}%
+              </strong>
+              <p className="muted-copy">
+                {currentJob.isQualified
+                  ? "This job meets your saved eligibility criteria."
+                  : "This job does not meet all of your saved eligibility criteria."}
+              </p>
+              <div className="job-detail-breakdown">
+                {scoreLabels.map(([key, label]) => {
+                  const score = currentJob.breakdown[key];
+
+                  return (
+                    <div className="job-detail-score-row" key={key}>
+                      <div>
+                        <span>{label}</span>
+                        <strong>{score}%</strong>
+                      </div>
+                      <div
+                        className="job-detail-score-track"
+                        role="progressbar"
+                        aria-label={`${label} match score`}
+                        aria-valuenow={score}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <span
+                          style={{
+                            width: `${Math.min(100, Math.max(0, score))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {currentJob.application?.resultMessage && (
+                <p className="muted-copy">
+                  {currentJob.application.resultMessage}
+                </p>
+              )}
+              <a
+                className="button button-primary button-wide"
+                href={currentJob.applicationUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {currentJob.application?.status === "prepared"
+                  ? "Continue application"
+                  : "Open application"}
+                <span aria-hidden="true"> ↗</span>
+              </a>
+            </section>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

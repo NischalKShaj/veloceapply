@@ -8,7 +8,6 @@ import RedisConfig from "../config/redis.config.js";
 
 interface AutomationJobData {
   userId: string;
-  requestedAt: string;
 }
 
 class AutomationWorkerService {
@@ -21,7 +20,7 @@ class AutomationWorkerService {
         console.log(`Processing automation for user: ${job.data.userId}`);
 
         console.log(`Job ID: ${job.id}`);
-        console.log(`Requested at: ${job.data.requestedAt}`);
+        console.log(`Queued at: ${new Date(job.timestamp).toISOString()}`);
 
         // Automation orchestrator will be connected here.
 

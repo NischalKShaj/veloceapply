@@ -11,7 +11,11 @@ import UserJobMatchModel from "../models/user-job-match.model.js";
 import CloudinaryService from "./cloudinary.service.js";
 
 class ApplicationService {
-  async prepareApplication(userId: string, matchId: string) {
+  async prepareApplication(
+    userId: string,
+    matchId: string,
+    options: { allowMissingResume?: boolean } = {},
+  ) {
     // Validate IDs
     if (
       !mongoose.Types.ObjectId.isValid(userId) ||
@@ -55,7 +59,7 @@ class ApplicationService {
     // Retrieve the user's resume
     const resume = await ResumeProfileModel.findOne({ userId });
 
-    if (!resume) {
+    if (!resume && !options.allowMissingResume) {
       throw new Error("Please upload your resume before applying");
     }
 
@@ -74,15 +78,19 @@ class ApplicationService {
         id: match._id,
         overallScore: match.overallScore,
       },
-      resume: {
-        profileId: resume._id,
-        fileName: resume.originalResume.fileName,
-        mimeType: resume.originalResume.mimeType,
-      },
-      applicant: {
-        name: resume.personalInfo.name,
-        email: resume.personalInfo.email,
-      },
+      resume: resume
+        ? {
+            profileId: resume._id,
+            fileName: resume.originalResume.fileName,
+            mimeType: resume.originalResume.mimeType,
+          }
+        : null,
+      applicant: resume
+        ? {
+            name: resume.personalInfo.name,
+            email: resume.personalInfo.email,
+          }
+        : null,
     };
   }
 

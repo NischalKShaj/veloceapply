@@ -9,6 +9,10 @@ import type {
   JobMatchResult,
 } from "../types/job-matching.interface.js";
 
+const REQUIRED_SKILL_COVERAGE_THRESHOLD = 75;
+const PREFERRED_SKILL_COVERAGE_THRESHOLD = 80;
+const MINIMUM_DATA_COVERAGE = 40;
+
 interface SkillScoreResult {
   score: number;
   matched: string[];
@@ -150,11 +154,26 @@ class JobMatchingService {
 
   private calculateSalaryScore(
     minimumSalaryLpa: number,
-    jobSalaryMin: number | null,
+    jobSalaryMinLpa: number | null,
   ): number {
-    if (jobSalaryMin === null) return 0;
+    if (jobSalaryMinLpa === null) return 0;
 
-    return jobSalaryMin >= minimumSalaryLpa ? 100 : 0;
+    return jobSalaryMinLpa >= minimumSalaryLpa ? 100 : 0;
+  }
+
+  private convertSalaryToLpa(
+    salary: number | null,
+    currency: string | null,
+  ): number | null {
+    if (
+      salary === null ||
+      !Number.isFinite(salary) ||
+      currency?.trim().toUpperCase() !== "INR"
+    ) {
+      return null;
+    }
+
+    return salary / 100_000;
   }
 
   calculateMatch(
@@ -180,6 +199,10 @@ class JobMatchingService {
     const jobPreferredSkills = job.preferredSkills?.length
       ? this.calculateSkillScore(candidateSkills, job.preferredSkills)
       : { score: 0, matched: [], missing: [] };
+    const jobSalaryMinLpa = this.convertSalaryToLpa(
+      job.salaryMin,
+      job.salaryCurrency,
+    );
 
     const breakdown: JobMatchBreakdown = {
       titleScore: this.calculateTitleScore(job.title, preferences.targetRoles),
@@ -205,7 +228,7 @@ class JobMatchingService {
 
       salaryScore: this.calculateSalaryScore(
         preferences.minSalaryLpa,
-        job.salaryMin,
+        jobSalaryMinLpa,
       ),
     };
 
@@ -244,7 +267,7 @@ class JobMatchingService {
       {
         score: breakdown.salaryScore,
         weight: this.weights.salary,
-        available: job.salaryMin !== null,
+        available: jobSalaryMinLpa !== null,
       },
     ];
 
@@ -277,9 +300,12 @@ class JobMatchingService {
 
     const isQualified =
       overallScore >= preferences.minMatchScore &&
-      dataCoverage >= 60 &&
+      dataCoverage >= MINIMUM_DATA_COVERAGE &&
       missingCandidateMandatorySkills.length === 0 &&
-      (job.requiredSkills.length === 0 || jobRequiredSkills.score >= 50);
+      (job.requiredSkills.length === 0 ||
+        jobRequiredSkills.score >= REQUIRED_SKILL_COVERAGE_THRESHOLD) &&
+      (job.preferredSkills.length === 0 ||
+        jobPreferredSkills.score >= PREFERRED_SKILL_COVERAGE_THRESHOLD);
 
     return {
       jobId: job._id.toString(),
@@ -287,6 +313,7 @@ class JobMatchingService {
       breakdown,
       missingCandidateMandatorySkills,
       missingJobRequiredSkills: jobRequiredSkills.missing,
+      missingJobPreferredSkills: jobPreferredSkills.missing,
       matchedJobRequiredSkills: jobRequiredSkills.matched,
       matchedPreferredSkills: jobPreferredSkills.matched,
       isQualified,
