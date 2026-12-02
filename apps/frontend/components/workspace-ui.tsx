@@ -1,5 +1,19 @@
 import type { ReactNode } from "react";
 
+export function formatDate(
+  value: string | null | undefined,
+  includeTime = false,
+) {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+
+  return includeTime
+    ? date.toLocaleString("en-GB")
+    : date.toLocaleDateString("en-GB");
+}
+
 export function PageHeader({
   eyebrow,
   title,

@@ -40,6 +40,7 @@ class ResumeService {
       fileName: uploadedResume.fileName,
       mimeType: uploadedResume.mimeType,
       fileSize: uploadedResume.fileSize,
+      sha256: uploadedResume.sha256,
       storageProvider: "cloudinary",
       cloudinaryPublicId: uploadedResume.publicId,
       resourceType: uploadedResume.resourceType,
@@ -127,6 +128,7 @@ class ResumeService {
     const fileBuffer = await CloudinaryService.downloadResume(
       cloudinaryPublicId,
       fileName,
+      resumeProfile.originalResume,
     );
 
     return {

@@ -9,6 +9,7 @@ import type {
 import WorkspaceQueryService from "../service/workspace-query.service.js";
 import type { ApplicationResult } from "../models/application.model.js";
 import ApplicationSubmissionService from "../service/application-submission.service.js";
+import ApplicationExecutionService from "../service/application-execution.service.js";
 
 const applicationStatuses: ApplicationResult[] = [
   "in_progress",
@@ -146,6 +147,123 @@ class WorkspaceController {
       return res.status(500).json({
         success: false,
         message: "Failed to update application status",
+      });
+    }
+  }
+
+  async authorizeBrowserSubmission(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const applicationId = req.params.applicationId;
+    if (
+      typeof applicationId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application ID",
+      });
+    }
+
+    try {
+      const result = await ApplicationExecutionService.authorizeAndQueue(
+        userId,
+        applicationId,
+      );
+
+      if (result.status === "disabled") {
+        return res.status(409).json({
+          success: false,
+          message:
+            "Real browser submission is disabled. Enable GREENHOUSE_SUBMISSION_ENABLED in both backend and worker environments only when ready to authorize real submissions.",
+        });
+      }
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Application not found",
+        });
+      }
+
+      if (result.status === "conflict") {
+        return res.status(409).json({
+          success: false,
+          message: `Application is not awaiting authorization (current execution status: ${result.currentStatus}).`,
+        });
+      }
+
+      return res.status(202).json({
+        success: true,
+        message: "Submission authorized and queued",
+        data: {
+          id: result.applicationId,
+          browserExecutionStatus: result.browserExecutionStatus,
+        },
+      });
+    } catch (error) {
+      console.error(
+        "[WorkspaceController] Browser submission authorization failed:",
+        error,
+      );
+      return res.status(500).json({
+        success: false,
+        message: "Failed to authorize browser submission",
+      });
+    }
+  }
+
+  async sendPreparedEmail(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const applicationId = req.params.applicationId;
+    if (
+      typeof applicationId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application ID",
+      });
+    }
+
+    try {
+      const result = await ApplicationSubmissionService.sendPreparedEmail(
+        userId,
+        applicationId,
+        "manual",
+      );
+
+      if (result.status === "submitted") {
+        return res.status(200).json({
+          success: true,
+          message: "Application email sent",
+          data: { id: applicationId, messageId: result.messageId },
+        });
+      }
+
+      if (result.status === "not_found_or_conflict") {
+        return res.status(404).json({
+          success: false,
+          message: "Prepared email application not found",
+        });
+      }
+
+      return res.status(409).json({
+        success: false,
+        message: result.message,
+      });
+    } catch (error) {
+      console.error("[WorkspaceController] Email submission failed:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send prepared application email",
       });
     }
   }

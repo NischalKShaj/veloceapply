@@ -8,6 +8,7 @@ import type { JobMatchBreakdown } from "../types/job-matching.interface.js";
 export interface UserJobMatch extends Document {
   userId: mongoose.Types.ObjectId;
   jobId: mongoose.Types.ObjectId;
+  matchedAt: Date;
   overallScore: number;
   breakdown: JobMatchBreakdown;
   missingCandidateMandatorySkills: string[];
@@ -31,6 +32,11 @@ const userJobMatchSchema = new Schema<UserJobMatch>(
       type: Schema.Types.ObjectId,
       ref: "Job",
       required: true,
+    },
+
+    matchedAt: {
+      type: Date,
+      default: Date.now,
     },
 
     overallScore: {

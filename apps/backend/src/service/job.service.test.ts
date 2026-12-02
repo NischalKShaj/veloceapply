@@ -94,4 +94,67 @@ describe("JobIngestionService", () => {
       }),
     );
   });
+
+  it("does not treat a provider-supplied application email as verified", async () => {
+    await JobIngestionService.saveJobs([
+      { ...job, applicationEmail: "careers@example.com" },
+    ]);
+
+    expect(mocks.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          applicationEmail: "careers@example.com",
+          verifiedApplicationEmail: null,
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it("preserves verification only while the exact application email is unchanged", async () => {
+    mocks.findOne.mockReturnValueOnce({
+      select: vi.fn().mockResolvedValue({
+        _id: JOB_ID,
+        verifiedApplicationEmail: "careers@example.com",
+      }),
+    });
+
+    await JobIngestionService.saveJobs([
+      { ...job, applicationEmail: "careers@example.com" },
+    ]);
+
+    expect(mocks.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          verifiedApplicationEmail: "careers@example.com",
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it("clears recipient verification when ingestion changes the email address", async () => {
+    mocks.findOne.mockReturnValueOnce({
+      select: vi.fn().mockResolvedValue({
+        _id: JOB_ID,
+        verifiedApplicationEmail: "old@example.com",
+      }),
+    });
+
+    await JobIngestionService.saveJobs([
+      { ...job, applicationEmail: "new@example.com" },
+    ]);
+
+    expect(mocks.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          verifiedApplicationEmail: null,
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
 });

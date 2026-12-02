@@ -13,19 +13,30 @@ let stopWorker: (() => Promise<void>) | undefined;
 
 const startWorker = async () => {
   try {
-    const [{ connectDatabase }, workerModule, schedulerModule] =
+    const [
+      { connectDatabase },
+      workerModule,
+      applicationExecutionWorkerModule,
+      schedulerModule,
+      applicationExecutionServiceModule,
+    ] =
       await Promise.all([
         import("backend/database"),
         import("./workers/automation.worker.js"),
+        import("./workers/application-execution.worker.js"),
         import("backend/automation-scheduler"),
+        import("backend/application-execution"),
       ]);
 
     await connectDatabase();
     await schedulerModule.automationSchedulerService.scheduleActiveUsers();
+    await applicationExecutionServiceModule.applicationExecutionService.enqueuePendingPreparedApplications();
 
     workerModule.automationWorkerService.start();
+    applicationExecutionWorkerModule.applicationExecutionWorkerService.start();
 
     stopWorker = async () => {
+      await applicationExecutionWorkerModule.applicationExecutionWorkerService.stop();
       await workerModule.automationWorkerService.stop();
       await schedulerModule.automationSchedulerService.close();
     };

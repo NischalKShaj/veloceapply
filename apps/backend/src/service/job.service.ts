@@ -19,7 +19,12 @@ class JobIngestionService {
         const existingJob = await JobModel.findOne({
           source: job.source,
           externalId: job.externalId,
-        }).select("_id");
+        }).select("_id verifiedApplicationEmail");
+
+        const verifiedApplicationEmail =
+          existingJob?.verifiedApplicationEmail === job.applicationEmail
+            ? existingJob.verifiedApplicationEmail
+            : null;
 
         await JobModel.findOneAndUpdate(
           {
@@ -29,6 +34,7 @@ class JobIngestionService {
           {
             $set: {
               ...job,
+              verifiedApplicationEmail,
               isActive: true,
             },
             $setOnInsert: {
@@ -75,4 +81,5 @@ class JobIngestionService {
   }
 }
 
-export default new JobIngestionService();
+export const jobIngestionService = new JobIngestionService();
+export default jobIngestionService;

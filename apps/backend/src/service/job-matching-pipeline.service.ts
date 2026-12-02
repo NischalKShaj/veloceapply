@@ -74,6 +74,7 @@ class JobMatchingPipelineService {
             $setOnInsert: {
               userId: new mongoose.Types.ObjectId(userId),
               jobId: job._id,
+              matchedAt: new Date(),
             },
           },
           {
@@ -106,4 +107,5 @@ class JobMatchingPipelineService {
   }
 }
 
-export default new JobMatchingPipelineService();
+export const jobMatchingPipelineService = new JobMatchingPipelineService();
+export default jobMatchingPipelineService;

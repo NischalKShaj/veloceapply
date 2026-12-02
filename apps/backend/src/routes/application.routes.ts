@@ -15,6 +15,16 @@ router.patch(
   AuthMiddleware.authenticate,
   WorkspaceController.markApplicationSubmitted,
 );
+router.patch(
+  "/:applicationId/authorize-browser-submission",
+  AuthMiddleware.authenticate,
+  WorkspaceController.authorizeBrowserSubmission,
+);
+router.patch(
+  "/:applicationId/send-email",
+  AuthMiddleware.authenticate,
+  WorkspaceController.sendPreparedEmail,
+);
 router.get(
   "/",
   AuthMiddleware.authenticate,

@@ -34,10 +34,61 @@ interface JobvettaJobDetails extends JobvettaJobSummary {
   salary_min?: number | null;
   salary_max?: number | null;
   salary_currency?: string | null;
-  years_experience_numeric?: number | null;
-  created_at?: number;
+  years_experience_numeric?: number | string | null;
+  created_at?: number | string;
   experience_level?: string;
 }
+
+const normalizeExperience = (value: number | string | null | undefined) => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0
+      ? { experienceMin: value, experienceMax: null }
+      : { experienceMin: null, experienceMax: null };
+  }
+
+  if (typeof value !== "string") {
+    return { experienceMin: null, experienceMax: null };
+  }
+
+  const normalized = value
+    .trim()
+    .replace(/\s*(?:years?|yrs?)(?:\s+of)?(?:\s+experience)?\s*$/i, "")
+    .trim();
+  const parsed = normalized.match(
+    /^(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*(\d+(?:\.\d+)?)|(\+))?$/i,
+  );
+
+  if (!parsed) {
+    return { experienceMin: null, experienceMax: null };
+  }
+
+  const minimum = Number(parsed[1]);
+  const maximum = parsed[2] === undefined ? null : Number(parsed[2]);
+
+  if (
+    !Number.isFinite(minimum) ||
+    (maximum !== null &&
+      (!Number.isFinite(maximum) || maximum < minimum))
+  ) {
+    return { experienceMin: null, experienceMax: null };
+  }
+
+  return { experienceMin: minimum, experienceMax: maximum };
+};
+
+const normalizePostedAt = (value: number | string | undefined) => {
+  if (value === undefined || value === null) return null;
+
+  let date: Date;
+  if (typeof value === "number" || /^\d+(?:\.\d+)?$/.test(value.trim())) {
+    const timestamp = Number(value);
+    date = new Date(timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp);
+  } else {
+    date = new Date(value);
+  }
+
+  return Number.isNaN(date.getTime()) ? null : date;
+};
 
 class JobvettaProvider implements IJobSource {
   readonly name = "jobvetta";
@@ -101,6 +152,8 @@ class JobvettaProvider implements IJobSource {
   }
 
   private mapJob(job: JobvettaJobDetails): ExternalJob {
+    const experience = normalizeExperience(job.years_experience_numeric);
+
     return {
       title: job.title,
       company: job.company,
@@ -113,13 +166,13 @@ class JobvettaProvider implements IJobSource {
       salaryCurrency: job.salary_currency ?? null,
       requiredSkills: job.skills_required ?? [],
       preferredSkills: job.preferred_qualifications ?? [],
-      experienceMin: job.years_experience_numeric ?? null,
-      experienceMax: null,
+      experienceMin: experience.experienceMin,
+      experienceMax: experience.experienceMax,
       source: this.name,
       externalId: job.job_id,
       applicationUrl: job.apply_url || job.url,
       applicationEmail: null,
-      postedAt: job.created_at ? new Date(job.created_at * 1000) : null,
+      postedAt: normalizePostedAt(job.created_at),
     };
   }
 

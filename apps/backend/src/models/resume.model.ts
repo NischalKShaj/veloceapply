@@ -7,6 +7,7 @@ export interface OriginalResume {
   fileName: string;
   mimeType: string;
   fileSize: number;
+  sha256?: string;
   storageProvider: "cloudinary";
   cloudinaryPublicId: string;
   resourceType: string;
@@ -87,6 +88,10 @@ const resumeProfileSchema = new Schema<ResumeProfileDocument>(
       fileSize: {
         type: Number,
         required: true,
+      },
+      sha256: {
+        type: String,
+        match: /^[a-f0-9]{64}$/,
       },
       storageProvider: {
         type: String,

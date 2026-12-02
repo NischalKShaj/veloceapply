@@ -106,6 +106,7 @@ class AutomationOrchestratorService {
         const result = await ApplicationSubmissionService.submitApplication(
           userId,
           match._id.toString(),
+          { source: "automation" },
         );
 
         results.push(result);

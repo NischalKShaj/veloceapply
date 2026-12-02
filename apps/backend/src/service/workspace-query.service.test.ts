@@ -75,6 +75,7 @@ describe("WorkspaceQueryService", () => {
               { $limit: 10 },
               expect.objectContaining({
                 $project: expect.objectContaining({
+                  addedAt: { $ifNull: ["$matchedAt", "$createdAt"] },
                   missingPreferredSkills: {
                     $ifNull: ["$missingJobPreferredSkills", []],
                   },
@@ -117,6 +118,7 @@ describe("WorkspaceQueryService", () => {
         expect.objectContaining({
           $project: expect.objectContaining({
             description: "$job.description",
+            addedAt: { $ifNull: ["$matchedAt", "$createdAt"] },
             breakdown: "$breakdown",
             applicationUrl: "$job.applicationUrl",
           }),
@@ -165,6 +167,27 @@ describe("WorkspaceQueryService", () => {
         },
       ],
     });
+    expect(pipeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          $facet: expect.objectContaining({
+            items: expect.arrayContaining([
+              expect.objectContaining({
+                $project: expect.objectContaining({
+                  addedAt: { $ifNull: ["$createdAt", null] },
+                  browserExecutionStatus: {
+                    $ifNull: ["$browserExecutionStatus", "not_queued"],
+                  },
+                  browserExecutionMessage: {
+                    $ifNull: ["$browserExecutionMessage", null],
+                  },
+                }),
+              }),
+            ]),
+          }),
+        }),
+      ]),
+    );
     expect(result.items).toEqual([
       { id: "application-1", status: "prepared" },
     ]);
@@ -193,7 +216,14 @@ describe("WorkspaceQueryService", () => {
         expect.objectContaining({
           $project: expect.objectContaining({
             jobDescription: "$jobSnapshot.description",
+            addedAt: { $ifNull: ["$createdAt", null] },
             matchScore: { $ifNull: ["$match.overallScore", null] },
+            browserExecutionStatus: {
+              $ifNull: ["$browserExecutionStatus", "not_queued"],
+            },
+            browserExecutionMessage: {
+              $ifNull: ["$browserExecutionMessage", null],
+            },
           }),
         }),
       ]),

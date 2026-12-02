@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npm run dev --workspace=apps/frontend",
     "dev:backend": "npm run dev --workspace=apps/backend",
-    "dev:worker": "npm run dev --workspace=apps/worker"
+    "dev:worker": "npm run build --workspace=apps/backend && npm run dev --workspace=apps/worker"
   },
   "dependencies": {
     "cors": "^2.8.6",

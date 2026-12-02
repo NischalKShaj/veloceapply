@@ -8,6 +8,9 @@ export interface IUser extends Document {
   email: string;
   password: string;
   isEmailVerified: boolean;
+  autoSubmitEnabled: boolean;
+  dailyApplicationUsageDate: string | null;
+  dailyApplicationUsageCount: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +43,22 @@ const userSchema = new Schema<IUser>(
     isEmailVerified: {
       type: Boolean,
       default: false,
+    },
+
+    autoSubmitEnabled: {
+      type: Boolean,
+      default: false,
+    },
+
+    dailyApplicationUsageDate: {
+      type: String,
+      default: null,
+    },
+
+    dailyApplicationUsageCount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
   },
   {

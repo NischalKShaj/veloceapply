@@ -15,6 +15,10 @@ export interface UserSummary {
   email: string;
 }
 
+export interface UserProfile extends UserSummary {
+  autoSubmitEnabled: boolean;
+}
+
 export interface LoginResult {
   token: string;
   user: UserSummary;
@@ -95,6 +99,7 @@ export interface JobListing {
   requiredSkills: string[];
   preferredSkills: string[];
   applicationUrl: string;
+  addedAt: string | null;
   postedAt: string | null;
   matchScore: number;
   isQualified: boolean;
@@ -133,15 +138,25 @@ export type ApplicationStatus =
   | "failed";
 
 export type ApplicationMethod = "direct" | "email" | "external_portal";
+export type BrowserExecutionStatus =
+  | "not_queued"
+  | "queued"
+  | "running"
+  | "awaiting_authorization"
+  | "manual_review"
+  | "submitted"
+  | "failed";
 
 export interface ApplicationListing {
   id: string;
   company: string;
   jobTitle: string;
-  applicationDate: string;
+  addedAt: string | null;
   matchScore: number | null;
   method: ApplicationMethod;
   status: ApplicationStatus;
+  browserExecutionStatus: BrowserExecutionStatus;
+  browserExecutionMessage: string | null;
   applicationUrl: string;
   resultMessage: string | null;
   submittedAt: string | null;
@@ -366,13 +381,20 @@ export async function register(name: string, email: string, password: string) {
 }
 
 export function getUserProfile() {
-  return apiRequest<UserSummary>("/users/me");
+  return apiRequest<UserProfile>("/users/me");
 }
 
 export function updateUserProfile(profile: Pick<UserSummary, "name" | "email">) {
-  return apiRequest<UserSummary>("/users/me", {
+  return apiRequest<UserProfile>("/users/me", {
     method: "PATCH",
     body: JSON.stringify(profile),
+  });
+}
+
+export function updateAutoSubmitEnabled(enabled: boolean) {
+  return apiRequest<UserProfile>("/users/me/auto-submit", {
+    method: "PATCH",
+    body: JSON.stringify({ autoSubmitEnabled: enabled }),
   });
 }
 
@@ -417,6 +439,16 @@ export function markApplicationSubmitted(applicationId: string) {
   }>(`/applications/${encodeURIComponent(applicationId)}/submit`, {
     method: "PATCH",
   });
+}
+
+export function authorizeBrowserSubmission(applicationId: string) {
+  return apiRequest<{
+    id: string;
+    browserExecutionStatus: BrowserExecutionStatus;
+  }>(
+    `/applications/${encodeURIComponent(applicationId)}/authorize-browser-submission`,
+    { method: "PATCH" },
+  );
 }
 
 export function getPreferences() {

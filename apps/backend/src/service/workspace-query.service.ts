@@ -4,7 +4,10 @@ import ApplicationModel from "../models/application.model.js";
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import JobModel from "../models/job.model.js";
 import UserJobMatchModel from "../models/user-job-match.model.js";
-import type { ApplicationResult } from "../models/application.model.js";
+import type {
+  ApplicationResult,
+  BrowserExecutionStatus,
+} from "../models/application.model.js";
 import type { JobMatchBreakdown } from "../types/job-matching.interface.js";
 
 export interface PageOptions {
@@ -33,10 +36,12 @@ export interface ApplicationDetails {
   externalId: string;
   applicationUrl: string;
   applicationEmail: string | null;
-  applicationDate: Date;
+  addedAt: Date | null;
   matchScore: number | null;
   method: string;
   status: ApplicationResult;
+  browserExecutionStatus: BrowserExecutionStatus;
+  browserExecutionMessage: string | null;
   resultMessage: string | null;
   submittedAt: Date | null;
 }
@@ -57,6 +62,7 @@ export interface JobDetails {
   requiredSkills: string[];
   preferredSkills: string[];
   applicationUrl: string;
+  addedAt: Date | null;
   postedAt: Date | null;
   matchScore: number;
   isQualified: boolean;
@@ -198,6 +204,7 @@ class WorkspaceQueryService {
                 requiredSkills: "$job.requiredSkills",
                 preferredSkills: "$job.preferredSkills",
                 applicationUrl: "$job.applicationUrl",
+                addedAt: { $ifNull: ["$matchedAt", "$createdAt"] },
                 postedAt: "$job.postedAt",
                 matchScore: "$overallScore",
                 isQualified: "$isQualified",
@@ -315,6 +322,7 @@ class WorkspaceQueryService {
           requiredSkills: "$job.requiredSkills",
           preferredSkills: "$job.preferredSkills",
           applicationUrl: "$job.applicationUrl",
+          addedAt: { $ifNull: ["$matchedAt", "$createdAt"] },
           postedAt: "$job.postedAt",
           matchScore: "$overallScore",
           isQualified: "$isQualified",
@@ -387,10 +395,16 @@ class WorkspaceQueryService {
                 id: "$_id",
                 company: "$jobSnapshot.company",
                 jobTitle: "$jobSnapshot.title",
-                applicationDate: "$createdAt",
+                addedAt: { $ifNull: ["$createdAt", null] },
                 matchScore: { $ifNull: ["$match.overallScore", null] },
                 method: 1,
                 status: "$result",
+                browserExecutionStatus: {
+                  $ifNull: ["$browserExecutionStatus", "not_queued"],
+                },
+                browserExecutionMessage: {
+                  $ifNull: ["$browserExecutionMessage", null],
+                },
                 applicationUrl: "$jobSnapshot.applicationUrl",
                 resultMessage: 1,
                 submittedAt: 1,
@@ -455,10 +469,16 @@ class WorkspaceQueryService {
           applicationEmail: {
             $ifNull: ["$jobSnapshot.applicationEmail", null],
           },
-          applicationDate: "$createdAt",
+          addedAt: { $ifNull: ["$createdAt", null] },
           matchScore: { $ifNull: ["$match.overallScore", null] },
           method: 1,
           status: "$result",
+          browserExecutionStatus: {
+            $ifNull: ["$browserExecutionStatus", "not_queued"],
+          },
+          browserExecutionMessage: {
+            $ifNull: ["$browserExecutionMessage", null],
+          },
           resultMessage: 1,
           submittedAt: 1,
         },

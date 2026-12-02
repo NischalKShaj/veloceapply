@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   Alert,
   EmptyState,
+  formatDate,
   LoadingState,
   PageHeader,
   StatusBadge,
@@ -210,6 +211,9 @@ export default function JobsClient() {
                 </div>
 
                 <div className="job-meta">
+                  <span className="plain-chip">
+                    Assigned to you {formatDate(job.addedAt)}
+                  </span>
                   {job.workMode.map((mode) => (
                     <StatusBadge key={mode} status={mode} />
                   ))}
@@ -317,11 +321,11 @@ export default function JobsClient() {
                 )}
 
                 <div className="job-card-footer">
-                  <span>
-                    {job.postedAt
-                      ? `Posted ${new Date(job.postedAt).toLocaleDateString()}`
-                      : "Posting date unavailable"}
-                  </span>
+                  <div className="job-card-dates">
+                    <span>
+                      Posted {formatDate(job.postedAt)}
+                    </span>
+                  </div>
                   <div className="job-card-actions">
                     <Link
                       className="button button-secondary button-small"

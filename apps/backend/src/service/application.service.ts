@@ -71,18 +71,24 @@ class ApplicationService {
         description: job.description,
         applicationUrl: job.applicationUrl,
         applicationEmail: job.applicationEmail,
+        applicationEmailVerified:
+          Boolean(job.applicationEmail) &&
+          job.verifiedApplicationEmail === job.applicationEmail,
         source: job.source,
         externalId: job.externalId,
       },
       match: {
         id: match._id,
         overallScore: match.overallScore,
+        isQualified: match.isQualified,
       },
       resume: resume
         ? {
             profileId: resume._id,
             fileName: resume.originalResume.fileName,
             mimeType: resume.originalResume.mimeType,
+            fileSize: resume.originalResume.fileSize,
+            sha256: resume.originalResume.sha256 ?? null,
           }
         : null,
       applicant: resume
@@ -94,8 +100,20 @@ class ApplicationService {
     };
   }
 
-  async downloadOriginalResume(userId: string) {
-    const resume = await ResumeProfileModel.findOne({ userId });
+  async downloadOriginalResume(userId: string, expectedProfileId?: string) {
+    if (
+      expectedProfileId &&
+      !mongoose.Types.ObjectId.isValid(expectedProfileId)
+    ) {
+      throw new Error("Invalid resume profile ID");
+    }
+
+    const resume = await ResumeProfileModel.findOne({
+      userId,
+      ...(expectedProfileId
+        ? { _id: new mongoose.Types.ObjectId(expectedProfileId) }
+        : {}),
+    });
 
     if (!resume) {
       throw new Error("Resume not found");
@@ -104,6 +122,7 @@ class ApplicationService {
     const buffer = await CloudinaryService.downloadResume(
       resume.originalResume.cloudinaryPublicId,
       resume.originalResume.fileName,
+      resume.originalResume,
     );
 
     return {

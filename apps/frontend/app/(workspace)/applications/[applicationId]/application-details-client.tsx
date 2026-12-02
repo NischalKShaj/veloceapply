@@ -1,15 +1,18 @@
 "use client";
 
+import Swal from "sweetalert2";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import {
   Alert,
+  formatDate,
   LoadingState,
   PageHeader,
   StatusBadge,
 } from "@/components/workspace-ui";
 import {
+  authorizeBrowserSubmission,
   getApplicationDetails,
   type ApplicationDetails,
 } from "@/lib/api";
@@ -24,6 +27,47 @@ export default function ApplicationDetailsClient({
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [authorizing, setAuthorizing] = useState(false);
+
+  async function handleAuthorizeSubmission() {
+    const confirmation = await Swal.fire({
+      title: "Authorize real application submission?",
+      text: "VeloceApply will submit this application to Greenhouse using your profile information and original resume. This action cannot be undone. Continue only if you have reviewed the application details.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Authorize submission",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+    });
+
+    if (!confirmation.isConfirmed) return;
+
+    setAuthorizing(true);
+    setActionError("");
+    try {
+      const result = await authorizeBrowserSubmission(applicationId);
+      setApplication((current) =>
+        current
+          ? {
+              ...current,
+              browserExecutionStatus: result.browserExecutionStatus,
+              browserExecutionMessage:
+                "Submission authorized and queued for browser execution.",
+            }
+          : current,
+      );
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to authorize browser submission.",
+      );
+    } finally {
+      setAuthorizing(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -90,6 +134,7 @@ export default function ApplicationDetailsClient({
           </button>
         </Alert>
       )}
+      {!loading && actionError && <Alert>{actionError}</Alert>}
 
       {!loading && application && (
         <article className="content-card job-detail-content">
@@ -104,9 +149,9 @@ export default function ApplicationDetailsClient({
 
           <div className="job-detail-facts">
             <div>
-              <span>Application date</span>
+              <span>Added to your applications</span>
               <strong>
-                {new Date(application.applicationDate).toLocaleString()}
+                {formatDate(application.addedAt, true)}
               </strong>
             </div>
             <div>
@@ -149,6 +194,42 @@ export default function ApplicationDetailsClient({
               </p>
             </section>
           )}
+
+          {application.browserExecutionStatus !== "not_queued" && (
+            <section className="job-detail-section">
+              <h3>Browser execution</h3>
+              <p className="job-detail-description">
+                Status:{" "}
+                {application.browserExecutionStatus.replace(/_/g, " ")}
+                {application.browserExecutionMessage
+                  ? ` — ${application.browserExecutionMessage}`
+                  : ""}
+              </p>
+            </section>
+          )}
+
+          {application.status === "prepared" &&
+            application.method === "external_portal" &&
+            application.browserExecutionStatus ===
+              "awaiting_authorization" && (
+              <section className="job-detail-section">
+                <h3>Explicit submission authorization</h3>
+                <p className="job-detail-description">
+                  The supported fields and original resume are prepared. Review
+                  the details above before authorizing a real submission.
+                </p>
+                <button
+                  className="button button-primary"
+                  disabled={authorizing}
+                  onClick={() => void handleAuthorizeSubmission()}
+                  type="button"
+                >
+                  {authorizing
+                    ? "Authorizing…"
+                    : "Review and authorize submission"}
+                </button>
+              </section>
+            )}
 
           {application.applicationEmail && (
             <section className="job-detail-section">

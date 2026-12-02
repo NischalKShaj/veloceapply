@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import {
   Alert,
+  formatDate,
   LoadingState,
   PageHeader,
   StatusBadge,
@@ -215,11 +216,15 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
                 <strong>{formatExperience(currentJob)}</strong>
               </div>
               <div>
+                <span>Assigned to you</span>
+                <strong>
+                  {formatDate(currentJob.addedAt)}
+                </strong>
+              </div>
+              <div>
                 <span>Posted</span>
                 <strong>
-                  {currentJob.postedAt
-                    ? new Date(currentJob.postedAt).toLocaleDateString()
-                    : "Date unavailable"}
+                  {formatDate(currentJob.postedAt)}
                 </strong>
               </div>
             </div>

@@ -30,6 +30,22 @@
     "./email": {
       "types": "./dist/service/email-submission.service.d.ts",
       "default": "./dist/service/email-submission.service.js"
+    },
+    "./application-execution": {
+      "types": "./dist/service/application-execution.service.d.ts",
+      "default": "./dist/service/application-execution.service.js"
+    },
+    "./application-submission": {
+      "types": "./dist/service/application-submission.service.d.ts",
+      "default": "./dist/service/application-submission.service.js"
+    },
+    "./job-ingestion": {
+      "types": "./dist/service/job.service.d.ts",
+      "default": "./dist/service/job.service.js"
+    },
+    "./job-matching-pipeline": {
+      "types": "./dist/service/job-matching-pipeline.service.d.ts",
+      "default": "./dist/service/job-matching-pipeline.service.js"
     }
   },
   "type": "commonjs",

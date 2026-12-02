@@ -913,6 +913,11 @@ button:disabled {
   gap: 8px;
 }
 
+.job-card-dates {
+  display: grid;
+  gap: 4px;
+}
+
 .job-detail-layout {
   align-items: start;
   display: grid;

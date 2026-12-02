@@ -11,6 +11,24 @@ export type ApplicationResult =
   | "prepared"
   | "failed";
 
+export type BrowserExecutionStatus =
+  | "not_queued"
+  | "queued"
+  | "running"
+  | "awaiting_authorization"
+  | "manual_review"
+  | "submitted"
+  | "failed";
+
+export type AuthorizationSource = "manual" | "automatic";
+
+export interface AuthorizationPolicySnapshot {
+  autoSubmitEnabled: true;
+  matchScore: number;
+  minimumMatchScore: number;
+  dailyApplicationLimit: number;
+}
+
 export interface ApplicationDocument extends Document {
   userId: mongoose.Types.ObjectId;
   jobId: mongoose.Types.ObjectId;
@@ -25,12 +43,22 @@ export interface ApplicationDocument extends Document {
     source: string;
     externalId: string;
     applicationEmail: string | null;
+    applicationEmailVerified: boolean;
   };
 
   method: ApplicationMethod;
   result: ApplicationResult;
   resultMessage: string | null;
   submittedAt: Date | null;
+  browserExecutionStatus: BrowserExecutionStatus;
+  browserExecutionMessage: string | null;
+  browserExecutionStartedAt: Date | null;
+  browserExecutionFinishedAt: Date | null;
+  externalSubmissionAuthorizedAt: Date | null;
+  authorizationSource: AuthorizationSource | null;
+  authorizationPolicySnapshot: AuthorizationPolicySnapshot | null;
+  dailyLimitReservationDate: string | null;
+  browserExecutionAttempts: number;
 }
 
 const applicationSchema = new Schema<ApplicationDocument>(
@@ -70,6 +98,10 @@ const applicationSchema = new Schema<ApplicationDocument>(
         type: String,
         default: null,
       },
+      applicationEmailVerified: {
+        type: Boolean,
+        default: false,
+      },
     },
 
     method: {
@@ -92,6 +124,80 @@ const applicationSchema = new Schema<ApplicationDocument>(
     submittedAt: {
       type: Date,
       default: null,
+    },
+
+    browserExecutionStatus: {
+      type: String,
+      enum: [
+        "not_queued",
+        "queued",
+        "running",
+        "awaiting_authorization",
+        "manual_review",
+        "submitted",
+        "failed",
+      ],
+      default: "not_queued",
+    },
+
+    browserExecutionMessage: {
+      type: String,
+      default: null,
+    },
+
+    browserExecutionStartedAt: {
+      type: Date,
+      default: null,
+    },
+
+    browserExecutionFinishedAt: {
+      type: Date,
+      default: null,
+    },
+
+    externalSubmissionAuthorizedAt: {
+      type: Date,
+      default: null,
+    },
+
+    authorizationSource: {
+      type: String,
+      enum: ["manual", "automatic"],
+      default: null,
+    },
+
+    authorizationPolicySnapshot: {
+      type: new Schema<AuthorizationPolicySnapshot>(
+        {
+          autoSubmitEnabled: { type: Boolean, required: true },
+          matchScore: { type: Number, required: true, min: 0, max: 100 },
+          minimumMatchScore: {
+            type: Number,
+            required: true,
+            min: 0,
+            max: 100,
+          },
+          dailyApplicationLimit: {
+            type: Number,
+            required: true,
+            min: 1,
+            max: 50,
+          },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+
+    dailyLimitReservationDate: {
+      type: String,
+      default: null,
+    },
+
+    browserExecutionAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
   },
   {

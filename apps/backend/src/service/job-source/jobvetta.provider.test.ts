@@ -213,6 +213,71 @@ describe("JobvettaProvider", () => {
       );
     });
 
+    it("normalizes a Jobvetta experience range to numeric bounds", async () => {
+      fetchMock
+        .mockResolvedValueOnce(createSearchResponse())
+        .mockResolvedValueOnce(
+          createResponse(200, {
+            job_id: "job-123",
+            title: "Backend Developer",
+            company: "Test Company",
+            location: "Bengaluru",
+            years_experience_numeric: "0-3",
+            url: "https://example.com/job-123",
+          }),
+        );
+
+      const result = await JobvettaProvider.searchJobs(criteria);
+
+      expect(result[0]).toMatchObject({
+        experienceMin: 0,
+        experienceMax: 3,
+      });
+    });
+
+    it("parses ISO publication dates without producing Invalid Date", async () => {
+      fetchMock
+        .mockResolvedValueOnce(createSearchResponse())
+        .mockResolvedValueOnce(
+          createResponse(200, {
+            job_id: "job-123",
+            title: "Backend Developer",
+            company: "Test Company",
+            location: "Bengaluru",
+            created_at: "2025-01-03T00:00:00.000Z",
+            url: "https://example.com/job-123",
+          }),
+        );
+
+      const result = await JobvettaProvider.searchJobs(criteria);
+
+      expect(result[0].postedAt?.toISOString()).toBe(
+        "2025-01-03T00:00:00.000Z",
+      );
+    });
+
+    it("ignores unrecognized experience text instead of passing it to MongoDB", async () => {
+      fetchMock
+        .mockResolvedValueOnce(createSearchResponse())
+        .mockResolvedValueOnce(
+          createResponse(200, {
+            job_id: "job-123",
+            title: "Backend Developer",
+            company: "Test Company",
+            location: "Bengaluru",
+            years_experience_numeric: "Entry level",
+            url: "https://example.com/job-123",
+          }),
+        );
+
+      const result = await JobvettaProvider.searchJobs(criteria);
+
+      expect(result[0]).toMatchObject({
+        experienceMin: null,
+        experienceMax: null,
+      });
+    });
+
     it("keeps successful job details when another detail request fails", async () => {
       fetchMock
         .mockResolvedValueOnce(

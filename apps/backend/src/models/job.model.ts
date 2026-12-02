@@ -29,6 +29,7 @@ export interface Job {
   applicationUrl: string;
 
   applicationEmail: string | null;
+  verifiedApplicationEmail: string | null;
 
   postedAt: Date | null;
   discoveredAt: Date;
@@ -124,6 +125,13 @@ const jobSchema = new Schema<JobDocument>(
     },
 
     applicationEmail: {
+      type: String,
+      default: null,
+      lowercase: true,
+      trim: true,
+    },
+
+    verifiedApplicationEmail: {
       type: String,
       default: null,
       lowercase: true,

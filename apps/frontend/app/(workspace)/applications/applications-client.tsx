@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   EmptyState,
+  formatDate,
   LoadingState,
   PageHeader,
   StatusBadge,
@@ -271,7 +272,7 @@ export default function ApplicationsClient() {
               <thead>
                 <tr>
                   <th>Role & company</th>
-                  <th>Date</th>
+                  <th>Date added</th>
                   <th>Match</th>
                   <th>Method</th>
                   <th>Status</th>
@@ -287,7 +288,7 @@ export default function ApplicationsClient() {
                       <span className="table-subtext">{application.company}</span>
                     </td>
                     <td>
-                      {new Date(application.applicationDate).toLocaleDateString()}
+                      {formatDate(application.addedAt)}
                     </td>
                     <td>
                       {application.matchScore === null
@@ -304,6 +305,15 @@ export default function ApplicationsClient() {
                     </td>
                     <td className="result-cell">
                       {application.resultMessage ?? "—"}
+                      {application.browserExecutionStatus !== "not_queued" && (
+                        <span className="table-subtext">
+                          Browser:{" "}
+                          {application.browserExecutionStatus.replace(
+                            /_/g,
+                            " ",
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <Link
@@ -323,12 +333,16 @@ export default function ApplicationsClient() {
                         </a>
                       )}
                       {application.status === "prepared" &&
-                        application.method === "external_portal" && (
+                        application.method === "external_portal" &&
+                        [
+                          "not_queued",
+                          "awaiting_authorization",
+                          "manual_review",
+                          "failed",
+                        ].includes(application.browserExecutionStatus) && (
                           <button
                             className="table-link table-action-button"
-                            disabled={
-                              updatingApplicationId === application.id
-                            }
+                            disabled={updatingApplicationId === application.id}
                             onClick={() =>
                               void handleMarkSubmitted(application)
                             }

@@ -75,6 +75,9 @@ describe("JobMatchingPipelineService", () => {
           missingJobRequiredSkills: ["AWS"],
           missingJobPreferredSkills: ["Terraform"],
         }),
+        $setOnInsert: expect.objectContaining({
+          matchedAt: expect.any(Date),
+        }),
       }),
       expect.objectContaining({ upsert: true }),
     );
