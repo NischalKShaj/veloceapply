@@ -15,11 +15,14 @@ export interface PageOptions {
   limit: number;
 }
 
+export type JobSortBy = "latest" | "match";
+
 export interface JobListFilters extends PageOptions {
   role?: string;
   location?: string;
   minMatchScore?: number;
   status?: ApplicationResult | "unapplied";
+  sortBy?: JobSortBy;
 }
 
 export interface ApplicationListFilters extends PageOptions {
@@ -175,13 +178,19 @@ class WorkspaceQueryService {
 
     pipeline.push(
       { $unwind: { path: "$application", preserveNullAndEmptyArrays: true } },
-      {
-        $sort: {
-          overallScore: -1,
-          "job.postedAt": -1,
-          "job.discoveredAt": -1,
-        },
-      },
+    );
+
+    const sort: Record<string, 1 | -1> = {
+      ...(filters.sortBy === "match" ? { overallScore: -1 } : {}),
+      "job.postedAt": -1,
+      "job.discoveredAt": -1,
+      matchedAt: -1,
+      createdAt: -1,
+      "job._id": -1,
+    };
+
+    pipeline.push(
+      { $sort: sort },
       {
         $facet: {
           items: [

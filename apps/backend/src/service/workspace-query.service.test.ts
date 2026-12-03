@@ -66,6 +66,15 @@ describe("WorkspaceQueryService", () => {
     expect(pipeline).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          $sort: {
+            "job.postedAt": -1,
+            "job.discoveredAt": -1,
+            matchedAt: -1,
+            createdAt: -1,
+            "job._id": -1,
+          },
+        }),
+        expect.objectContaining({
           $match: { application: { $eq: [] } },
         }),
         expect.objectContaining({
@@ -90,6 +99,34 @@ describe("WorkspaceQueryService", () => {
       items: [{ jobId: "job-1", matchScore: 82 }],
       pagination: { page: 2, limit: 10, total: 1, totalPages: 1 },
     });
+  });
+
+  it("sorts jobs by match score when requested", async () => {
+    modelMocks.matchAggregate.mockResolvedValueOnce([
+      { items: [], total: [] },
+    ]);
+
+    await WorkspaceQueryService.listJobs(USER_ID, {
+      page: 1,
+      limit: 20,
+      sortBy: "match",
+    });
+
+    const pipeline = modelMocks.matchAggregate.mock.calls[0][0];
+    expect(pipeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          $sort: {
+            overallScore: -1,
+            "job.postedAt": -1,
+            "job.discoveredAt": -1,
+            matchedAt: -1,
+            createdAt: -1,
+            "job._id": -1,
+          },
+        }),
+      ]),
+    );
   });
 
   it("returns one user's full job details and match breakdown", async () => {

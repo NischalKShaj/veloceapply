@@ -25,12 +25,14 @@ const statusOptions = [
 const requestJobs = (
   page: number,
   filters: { role: string; location: string; minScore: string; status: string },
+  sortBy: "latest" | "match",
 ) => {
   const query = new URLSearchParams({ page: String(page), limit: "20" });
   if (filters.role) query.set("role", filters.role);
   if (filters.location) query.set("location", filters.location);
   if (filters.minScore) query.set("minMatchScore", filters.minScore);
   if (filters.status) query.set("status", filters.status);
+  query.set("sortBy", sortBy);
   return getJobs(query);
 };
 
@@ -39,6 +41,7 @@ export default function JobsClient() {
   const [location, setLocation] = useState("");
   const [minScore, setMinScore] = useState("");
   const [status, setStatus] = useState("");
+  const [sortBy, setSortBy] = useState<"latest" | "match">("latest");
   const [appliedFilters, setAppliedFilters] = useState({
     role: "",
     location: "",
@@ -52,7 +55,7 @@ export default function JobsClient() {
   useEffect(() => {
     let active = true;
 
-    requestJobs(page, appliedFilters).then(
+    requestJobs(page, appliedFilters, sortBy).then(
       (jobs) => {
         if (!active) return;
         setResult(jobs);
@@ -71,12 +74,12 @@ export default function JobsClient() {
     return () => {
       active = false;
     };
-  }, [appliedFilters, page]);
+  }, [appliedFilters, page, sortBy]);
 
   async function retryJobs() {
     setError("");
     try {
-      setResult(await requestJobs(page, appliedFilters));
+      setResult(await requestJobs(page, appliedFilters, sortBy));
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -184,7 +187,23 @@ export default function JobsClient() {
               {result?.pagination.total === 1 ? "" : "s"}
               {" "}evaluated
             </span>
-            <span>Sorted by match score</span>
+            <label className="sort-control">
+              <span>Sort by</span>
+              <select
+                className="input-field"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "latest" || value === "match") {
+                    setPage(1);
+                    setSortBy(value);
+                  }
+                }}
+                value={sortBy}
+              >
+                <option value="latest">Latest</option>
+                <option value="match">Match score</option>
+              </select>
+            </label>
           </div>
           <div className="job-list">
             {result?.items.map((job) => (

@@ -72,6 +72,14 @@ const parseJobStatus = (
   return null;
 };
 
+const parseJobSortBy = (
+  value: unknown,
+): JobListFilters["sortBy"] | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === "latest" || value === "match") return value;
+  return null;
+};
+
 const parseApplicationStatus = (
   value: unknown,
 ): ApplicationResult | null | undefined => {
@@ -279,13 +287,15 @@ class WorkspaceController {
     const location = parseTextFilter(req.query.location);
     const status = parseJobStatus(req.query.status);
     const minMatchScore = parseMinimumScore(req.query.minMatchScore);
+    const sortBy = parseJobSortBy(req.query.sortBy);
 
     if (
       !pagination ||
       role === null ||
       location === null ||
       status === null ||
-      minMatchScore === null
+      minMatchScore === null ||
+      sortBy === null
     ) {
       return res.status(400).json({
         success: false,
@@ -300,6 +310,7 @@ class WorkspaceController {
         ...(location ? { location } : {}),
         ...(status ? { status } : {}),
         ...(minMatchScore !== undefined ? { minMatchScore } : {}),
+        ...(sortBy ? { sortBy } : {}),
       };
 
       const data = await WorkspaceQueryService.listJobs(userId, filters);

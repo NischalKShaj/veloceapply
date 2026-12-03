@@ -705,6 +705,17 @@ button:disabled {
   margin-bottom: 12px;
 }
 
+.sort-control {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.sort-control .input-field {
+  min-height: 34px;
+  width: auto;
+}
+
 .job-list {
   display: grid;
   gap: 13px;
