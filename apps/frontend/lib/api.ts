@@ -239,8 +239,7 @@ const readErrorMessage = (payload: unknown, fallback: string) => {
     ),
   ];
 
-  const message =
-    typeof body.message === "string" ? body.message : fallback;
+  const message = typeof body.message === "string" ? body.message : fallback;
 
   return validationMessages.length
     ? `${message}: ${validationMessages.join(", ")}`
@@ -293,7 +292,10 @@ export async function apiRequest<T>(
   }
 
   if (!payload || !("data" in payload)) {
-    throw new ApiError("The server returned an invalid response", response.status);
+    throw new ApiError(
+      "The server returned an invalid response",
+      response.status,
+    );
   }
 
   return payload.data;
@@ -384,7 +386,9 @@ export function getUserProfile() {
   return apiRequest<UserProfile>("/users/me");
 }
 
-export function updateUserProfile(profile: Pick<UserSummary, "name" | "email">) {
+export function updateUserProfile(
+  profile: Pick<UserSummary, "name" | "email">,
+) {
   return apiRequest<UserProfile>("/users/me", {
     method: "PATCH",
     body: JSON.stringify(profile),

@@ -67,10 +67,10 @@ describe("WorkspaceQueryService", () => {
       expect.arrayContaining([
         expect.objectContaining({
           $sort: {
-            "job.postedAt": -1,
-            "job.discoveredAt": -1,
             matchedAt: -1,
             createdAt: -1,
+            "job.discoveredAt": -1,
+            "job.postedAt": -1,
             "job._id": -1,
           },
         }),
@@ -118,10 +118,10 @@ describe("WorkspaceQueryService", () => {
         expect.objectContaining({
           $sort: {
             overallScore: -1,
-            "job.postedAt": -1,
-            "job.discoveredAt": -1,
             matchedAt: -1,
             createdAt: -1,
+            "job.discoveredAt": -1,
+            "job.postedAt": -1,
             "job._id": -1,
           },
         }),
