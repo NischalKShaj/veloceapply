@@ -39,6 +39,13 @@ export interface ApplicationDetails {
   externalId: string;
   applicationUrl: string;
   applicationEmail: string | null;
+  applicationEmailType: string | null;
+  applicationEmailSource: string | null;
+  applicationEmailVerificationStatus: string | null;
+  applicationEmailDiscoveredAt: Date | null;
+  applicationEmailApprovedAt: Date | null;
+  applicationEmailVerified: boolean;
+  hasDiscoveredEmailContact: boolean;
   addedAt: Date | null;
   matchScore: number | null;
   method: string;
@@ -477,6 +484,33 @@ class WorkspaceQueryService {
           applicationUrl: "$jobSnapshot.applicationUrl",
           applicationEmail: {
             $ifNull: ["$jobSnapshot.applicationEmail", null],
+          },
+          applicationEmailType: {
+            $ifNull: ["$jobSnapshot.applicationEmailType", null],
+          },
+          applicationEmailSource: {
+            $ifNull: ["$jobSnapshot.applicationEmailSource", null],
+          },
+          applicationEmailVerificationStatus: {
+            $ifNull: [
+              "$jobSnapshot.applicationEmailVerificationStatus",
+              null,
+            ],
+          },
+          applicationEmailDiscoveredAt: {
+            $ifNull: ["$jobSnapshot.applicationEmailDiscoveredAt", null],
+          },
+          applicationEmailApprovedAt: {
+            $ifNull: ["$jobSnapshot.applicationEmailApprovedAt", null],
+          },
+          applicationEmailVerified: {
+            $ifNull: ["$jobSnapshot.applicationEmailVerified", false],
+          },
+          hasDiscoveredEmailContact: {
+            $ne: [
+              { $ifNull: ["$companyEmailContactId", null] },
+              null,
+            ],
           },
           addedAt: { $ifNull: ["$createdAt", null] },
           matchScore: { $ifNull: ["$match.overallScore", null] },

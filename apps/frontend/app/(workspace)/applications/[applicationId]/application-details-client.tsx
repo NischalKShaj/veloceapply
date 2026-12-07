@@ -13,7 +13,9 @@ import {
 } from "@/components/workspace-ui";
 import {
   authorizeBrowserSubmission,
+  approveDiscoveredEmailRecipient,
   getApplicationDetails,
+  sendPreparedEmail,
   type ApplicationDetails,
 } from "@/lib/api";
 
@@ -29,6 +31,66 @@ export default function ApplicationDetailsClient({
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [authorizing, setAuthorizing] = useState(false);
+  const [approvingRecipient, setApprovingRecipient] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+
+  async function handleApproveRecipient() {
+    const confirmation = await Swal.fire({
+      title: "Approve this company email?",
+      text: "Review the address and source first. Approval marks this recipient as verified for your account; it does not send the application.",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Approve recipient",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setApprovingRecipient(true);
+    setActionError("");
+    try {
+      await approveDiscoveredEmailRecipient(applicationId);
+      setApplication(await getApplicationDetails(applicationId));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to approve the company email.",
+      );
+    } finally {
+      setApprovingRecipient(false);
+    }
+  }
+
+  async function handleSendPreparedEmail() {
+    const confirmation = await Swal.fire({
+      title: "Send this application email?",
+      text: "VeloceApply will email the reviewed recipient and attach your original resume PDF. Continue only if you authorize sending this application.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Send application",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setSendingEmail(true);
+    setActionError("");
+    try {
+      await sendPreparedEmail(applicationId);
+      setApplication(await getApplicationDetails(applicationId));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to send the application email.",
+      );
+    } finally {
+      setSendingEmail(false);
+    }
+  }
 
   async function handleAuthorizeSubmission() {
     const confirmation = await Swal.fire({
@@ -231,14 +293,101 @@ export default function ApplicationDetailsClient({
               </section>
             )}
 
-          {application.applicationEmail && (
-            <section className="job-detail-section">
-              <h3>Application email</h3>
-              <a href={`mailto:${application.applicationEmail}`}>
-                {application.applicationEmail}
-              </a>
-            </section>
-          )}
+          <section className="job-detail-section">
+            <h3>Company contact and application email</h3>
+            <p>
+              Company: <strong>{application.company}</strong>
+            </p>
+            {application.applicationEmail ? (
+              <>
+                <p>
+                  Recipient:{" "}
+                  {application.applicationEmailVerified ? (
+                    <a href={`mailto:${application.applicationEmail}`}>
+                      {application.applicationEmail}
+                    </a>
+                  ) : (
+                    <strong>{application.applicationEmail}</strong>
+                  )}
+                </p>
+                {application.applicationEmailType && (
+                  <p>Category: {application.applicationEmailType}</p>
+                )}
+                <p>
+                  Verification status:{" "}
+                  {application.applicationEmailVerified
+                    ? "Verified"
+                    : application.applicationEmailVerificationStatus?.replace(
+                        /_/g,
+                        " ",
+                      ) ?? "Pending verification"}
+                </p>
+                {application.applicationEmailSource && (
+                  <p>
+                    Source:{" "}
+                    <a
+                      href={application.applicationEmailSource}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      {application.applicationEmailSource}
+                    </a>
+                  </p>
+                )}
+                {application.applicationEmailDiscoveredAt && (
+                  <p>
+                    Discovered:{" "}
+                    {new Date(
+                      application.applicationEmailDiscoveredAt,
+                    ).toLocaleString()}
+                  </p>
+                )}
+                {application.hasDiscoveredEmailContact &&
+                  !application.applicationEmailVerified &&
+                  application.applicationEmailVerificationStatus ===
+                    "pending_verification" && (
+                    <button
+                      className="button button-secondary"
+                      disabled={approvingRecipient}
+                      onClick={() => void handleApproveRecipient()}
+                      type="button"
+                    >
+                      {approvingRecipient
+                        ? "Approving…"
+                        : "Review and approve recipient"}
+                    </button>
+                  )}
+                {application.status === "prepared" &&
+                  application.applicationEmailVerified && (
+                    <button
+                      className="button button-primary"
+                      disabled={sendingEmail}
+                      onClick={() => void handleSendPreparedEmail()}
+                      type="button"
+                    >
+                      {sendingEmail ? "Sending…" : "Authorize and send email"}
+                    </button>
+                  )}
+                {!application.applicationEmailVerified && (
+                  <p className="job-detail-description">
+                    {application.hasDiscoveredEmailContact
+                      ? "This recipient cannot be sent to until you review and approve it."
+                      : "This provider-supplied recipient is not verified and cannot be sent to from VeloceApply. Review the company website manually."}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="job-detail-description">
+                {application.applicationEmailVerificationStatus ===
+                "discovery_unavailable"
+                  ? "Live company email research is currently unavailable. Review the job posting or contact the company manually."
+                  : application.applicationEmailVerificationStatus ===
+                      "not_found"
+                    ? "No reliable public company email was found. Review the job posting or contact the company manually."
+                    : "No reliable application email is available. Manual review is required."}
+              </p>
+            )}
+          </section>
 
           <section className="job-detail-section">
             <h3>Job description</h3>

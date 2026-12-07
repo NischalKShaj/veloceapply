@@ -50,6 +50,30 @@ class GeminiProvider implements IAIProvider {
 
     return generatedText;
   }
+
+  async researchText(prompt: string): Promise<string> {
+    const client = this.getClient();
+    const model = process.env.GEMINI_MODEL;
+
+    if (!model) {
+      throw new Error("GEMINI_MODEL is not configured");
+    }
+
+    const response = await client.interactions.create({
+      model,
+      input: prompt,
+      tools: [{ type: "google_search" }],
+      generation_config: {
+        thinking_level: "minimal",
+      },
+    });
+
+    if (!response.output_text) {
+      throw new Error("Gemini returned an empty research response");
+    }
+
+    return response.output_text;
+  }
 }
 
 export default new GeminiProvider();

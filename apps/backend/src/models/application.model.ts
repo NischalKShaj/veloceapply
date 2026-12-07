@@ -34,6 +34,7 @@ export interface ApplicationDocument extends Document {
   jobId: mongoose.Types.ObjectId;
   matchId: mongoose.Types.ObjectId;
   resumeProfileId: mongoose.Types.ObjectId | null;
+  companyEmailContactId: mongoose.Types.ObjectId | null;
 
   jobSnapshot: {
     title: string;
@@ -44,6 +45,11 @@ export interface ApplicationDocument extends Document {
     externalId: string;
     applicationEmail: string | null;
     applicationEmailVerified: boolean;
+    applicationEmailType: string | null;
+    applicationEmailSource: string | null;
+    applicationEmailVerificationStatus: string | null;
+    applicationEmailDiscoveredAt: Date | null;
+    applicationEmailApprovedAt: Date | null;
   };
 
   method: ApplicationMethod;
@@ -87,6 +93,12 @@ const applicationSchema = new Schema<ApplicationDocument>(
       default: null,
     },
 
+    companyEmailContactId: {
+      type: Schema.Types.ObjectId,
+      ref: "CompanyEmailContact",
+      default: null,
+    },
+
     jobSnapshot: {
       title: { type: String, required: true },
       company: { type: String, required: true },
@@ -102,6 +114,11 @@ const applicationSchema = new Schema<ApplicationDocument>(
         type: Boolean,
         default: false,
       },
+      applicationEmailType: { type: String, default: null },
+      applicationEmailSource: { type: String, default: null },
+      applicationEmailVerificationStatus: { type: String, default: null },
+      applicationEmailDiscoveredAt: { type: Date, default: null },
+      applicationEmailApprovedAt: { type: Date, default: null },
     },
 
     method: {

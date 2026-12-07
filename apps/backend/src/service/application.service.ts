@@ -72,10 +72,11 @@ class ApplicationService {
         applicationUrl: job.applicationUrl,
         applicationEmail: job.applicationEmail,
         applicationEmailVerified:
-          Boolean(job.applicationEmail) &&
-          job.verifiedApplicationEmail === job.applicationEmail,
+          (Boolean(job.applicationEmail) &&
+            job.verifiedApplicationEmail === job.applicationEmail),
         source: job.source,
         externalId: job.externalId,
+        location: job.location ?? [],
       },
       match: {
         id: match._id,
@@ -95,6 +96,8 @@ class ApplicationService {
         ? {
             name: resume.personalInfo.name,
             email: resume.personalInfo.email,
+            professionalSummary: resume.professionalSummary,
+            skills: resume.skills.slice(0, 8),
           }
         : null,
     };

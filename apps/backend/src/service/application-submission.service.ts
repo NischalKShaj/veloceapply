@@ -15,6 +15,7 @@ import ApplicationService from "./application.service.js";
 import ApplicationExecutionService from "./application-execution.service.js";
 import EmailSubmissionService from "./email-submission.service.js";
 import ApplicationQuotaService from "./application-quota.service.js";
+import CompanyEmailDiscoveryService from "./company-email-discovery.service.js";
 
 type SubmissionSource = "manual" | "automation";
 type EmailAuthorizationSource = "manual" | "automatic";
@@ -123,6 +124,74 @@ export class ApplicationSubmissionService {
     };
   }
 
+  async approveDiscoveredEmail(userId: string, applicationId: string) {
+    if (
+      !mongoose.Types.ObjectId.isValid(userId) ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      throw new Error("Invalid user or application ID");
+    }
+
+    const application = await ApplicationModel.findOne({
+      _id: new mongoose.Types.ObjectId(applicationId),
+      userId: new mongoose.Types.ObjectId(userId),
+      method: "email",
+      result: "prepared",
+      externalSubmissionAuthorizedAt: null,
+      companyEmailContactId: { $ne: null },
+    });
+    if (!application?.companyEmailContactId) {
+      return { status: "not_found_or_conflict" as const };
+    }
+
+    const contact = await CompanyEmailDiscoveryService.approve(
+      userId,
+      application.companyEmailContactId.toString(),
+      application.jobSnapshot.applicationEmail ?? undefined,
+    );
+    if (!contact) return { status: "not_found_or_conflict" as const };
+    if (contact.verificationStatus !== "verified" || !contact.email) {
+      return {
+        status: "rejected" as const,
+        message:
+          contact.discoveryMessage ??
+          "The recipient could not be approved because validation failed.",
+      };
+    }
+    if (application.jobSnapshot.applicationEmail !== contact.email) {
+      return {
+        status: "conflict" as const,
+        message: "The discovered recipient changed; review the application again.",
+      };
+    }
+
+    const updated = await ApplicationModel.findOneAndUpdate(
+      {
+        _id: application._id,
+        userId: application.userId,
+        result: "prepared",
+        externalSubmissionAuthorizedAt: null,
+        companyEmailContactId: contact._id,
+      },
+      {
+        $set: {
+          "jobSnapshot.applicationEmailVerified": true,
+          "jobSnapshot.applicationEmailVerificationStatus": "verified",
+          "jobSnapshot.applicationEmailApprovedAt": contact.approvedAt,
+          resultMessage:
+            "Recipient approved. Review the prepared application before sending.",
+        },
+      },
+      { returnDocument: "after" },
+    );
+    if (!updated) return { status: "not_found_or_conflict" as const };
+
+    return {
+      status: "approved" as const,
+      application: updated,
+    };
+  }
+
   async submitApplication(
     userId: string,
     matchId: string,
@@ -149,10 +218,10 @@ export class ApplicationSubmissionService {
     }
 
     // Determine submission method
-    const method = application.job.applicationEmail
+    let method: ApplicationDocument["method"] = application.job.applicationEmail
       ? "email"
       : "external_portal";
-    const emailRecipientVerified =
+    let emailRecipientVerified =
       method === "email" && application.job.applicationEmailVerified;
 
     let autoSubmitEnabled = false;
@@ -191,7 +260,7 @@ export class ApplicationSubmissionService {
       method === "email" &&
       emailRecipientVerified &&
       Boolean(application.resume);
-    const deferEmailSubmission =
+    let deferEmailSubmission =
       method === "email" &&
       (!emailRecipientVerified ||
         (source === "automation" && !autoSubmitEnabled));
@@ -204,6 +273,7 @@ export class ApplicationSubmissionService {
         jobId: application.job.id,
         matchId: application.match.id,
         resumeProfileId: application.resume?.profileId ?? null,
+        companyEmailContactId: null,
 
         jobSnapshot: {
           title: application.job.title,
@@ -214,6 +284,11 @@ export class ApplicationSubmissionService {
           externalId: application.job.externalId,
           applicationEmail: application.job.applicationEmail,
           applicationEmailVerified: emailRecipientVerified,
+          applicationEmailType: null,
+          applicationEmailSource: null,
+          applicationEmailVerificationStatus: null,
+          applicationEmailDiscoveredAt: null,
+          applicationEmailApprovedAt: null,
         },
 
         method,
@@ -248,6 +323,107 @@ export class ApplicationSubmissionService {
         await ApplicationQuotaService.releaseDailySlot(userId, reservation);
       }
       throw error;
+    }
+
+    if (!application.job.applicationEmail) {
+      try {
+        let contact = await CompanyEmailDiscoveryService.findOrDiscover(
+          userId,
+          {
+            companyName: application.job.company,
+            jobTitle: application.job.title,
+            jobDescription: application.job.description,
+            jobLocation: application.job.location.join(", ") || null,
+          },
+        );
+        if (contact.verificationStatus === "discovered") {
+          contact = await CompanyEmailDiscoveryService.markPendingVerification(
+            userId,
+            contact._id.toString(),
+          );
+        }
+
+        const hasRecipient = Boolean(contact.email);
+        const updatedApplication = await ApplicationModel.findOneAndUpdate(
+          {
+            _id: applicationRecord._id,
+            userId,
+            method: "external_portal",
+            result: { $in: ["prepared", "failed"] },
+          },
+          {
+            $set: {
+              companyEmailContactId: contact._id,
+              ...(hasRecipient ? { method: "email" as const } : {}),
+              "jobSnapshot.applicationEmail": contact.email,
+              "jobSnapshot.applicationEmailVerified":
+                hasRecipient && contact.verificationStatus === "verified",
+              "jobSnapshot.applicationEmailType": contact.emailType,
+              "jobSnapshot.applicationEmailSource": contact.source,
+              "jobSnapshot.applicationEmailVerificationStatus":
+                contact.verificationStatus,
+              "jobSnapshot.applicationEmailDiscoveredAt": contact.discoveredAt,
+              "jobSnapshot.applicationEmailApprovedAt": contact.approvedAt,
+              resultMessage: hasRecipient
+                ? contact.verificationStatus === "verified"
+                  ? "Previously approved company email found. Review the prepared application before sending."
+                  : "Company email discovered. Review and approve the recipient before sending."
+                : contact.discoveryMessage ??
+                  "No reliable company email is available. Manual review is required.",
+            },
+          },
+          { returnDocument: "after" },
+        );
+        if (!updatedApplication) {
+          throw new Error(
+            "Application changed while company email discovery was running",
+          );
+        }
+
+        applicationRecord = updatedApplication;
+        if (hasRecipient) {
+          method = "email";
+          emailRecipientVerified =
+            contact.verificationStatus === "verified";
+          deferEmailSubmission = true;
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Company email discovery failed";
+        console.error(
+          `[ApplicationSubmissionService] Company email discovery failed for application ${applicationRecord._id}:`,
+          message,
+        );
+
+        try {
+          const updatedApplication = await ApplicationModel.findOneAndUpdate(
+            {
+              _id: applicationRecord._id,
+              userId,
+              method: "external_portal",
+              result: { $in: ["prepared", "failed"] },
+            },
+            {
+              $set: {
+                "jobSnapshot.applicationEmail": null,
+                "jobSnapshot.applicationEmailVerified": false,
+                "jobSnapshot.applicationEmailVerificationStatus":
+                  "discovery_unavailable",
+                "jobSnapshot.applicationEmailDiscoveredAt": new Date(),
+                resultMessage:
+                  "Company email discovery is unavailable. Manual review is required.",
+              },
+            },
+            { returnDocument: "after" },
+          );
+          if (updatedApplication) applicationRecord = updatedApplication;
+        } catch (persistenceError) {
+          console.error(
+            `[ApplicationSubmissionService] Unable to save discovery status for application ${applicationRecord._id}:`,
+            persistenceError,
+          );
+        }
+      }
     }
 
     if (!application.resume) {
@@ -342,6 +518,8 @@ export class ApplicationSubmissionService {
         recipientEmail: application.job.applicationEmail!,
         applicantName: application.applicant.name,
         applicantEmail: application.applicant.email,
+        applicantSummary: application.applicant.professionalSummary,
+        applicantSkills: application.applicant.skills,
         jobTitle: application.job.title,
         company: application.job.company,
         resume,
@@ -365,7 +543,7 @@ export class ApplicationSubmissionService {
     }
 
     applicationRecord.result = "submitted";
-    applicationRecord.resultMessage = `Email sent successfully. Message ID: ${emailResult.messageId}`;
+    applicationRecord.resultMessage = `Email accepted by the SMTP server. Delivery and employer review are not confirmed. Message ID: ${emailResult.messageId}`;
     applicationRecord.submittedAt = new Date();
 
     try {
@@ -418,6 +596,22 @@ export class ApplicationSubmissionService {
       userId,
       application.matchId.toString(),
     );
+    const companyContact = application.companyEmailContactId
+      ? await CompanyEmailDiscoveryService.getOwnedContact(
+          userId,
+          application.companyEmailContactId.toString(),
+        )
+      : null;
+    const preparedEmail =
+      prepared.job.applicationEmail ?? companyContact?.email ?? null;
+    const recipientVerified =
+      application.jobSnapshot.applicationEmailVerified === true &&
+      (application.companyEmailContactId
+        ? companyContact?.verificationStatus === "verified" &&
+          companyContact.email === application.jobSnapshot.applicationEmail
+        : prepared.job.applicationEmailVerified === true &&
+          prepared.job.applicationEmail ===
+            application.jobSnapshot.applicationEmail);
     if (
       !prepared.resume ||
       !prepared.resume.sha256 ||
@@ -426,11 +620,14 @@ export class ApplicationSubmissionService {
         application.resumeProfileId?.toString() ||
       !prepared.applicant?.name ||
       !prepared.applicant.email ||
-      !application.jobSnapshot.applicationEmail
+      !application.jobSnapshot.applicationEmail ||
+      !recipientVerified ||
+      preparedEmail !== application.jobSnapshot.applicationEmail
     ) {
       return {
         status: "ineligible" as const,
-        message: "Required candidate or original resume information is missing.",
+        message:
+          "A verified recipient, candidate details, and original resume are required.",
       };
     }
 
@@ -472,16 +669,6 @@ export class ApplicationSubmissionService {
 
     let policySnapshot: AuthorizationPolicySnapshot | null = null;
     if (authorizationSource === "automatic") {
-      if (
-        !prepared.job.applicationEmailVerified ||
-        prepared.job.applicationEmail !== application.jobSnapshot.applicationEmail
-      ) {
-        return {
-          status: "ineligible" as const,
-          message: "Application email recipient is not verified.",
-        };
-      }
-
       if (
         !prepared.match.isQualified ||
         prepared.match.overallScore < preferences.minMatchScore ||
@@ -566,6 +753,8 @@ export class ApplicationSubmissionService {
         recipientEmail: application.jobSnapshot.applicationEmail,
         applicantName: prepared.applicant.name,
         applicantEmail: prepared.applicant.email,
+        applicantSummary: prepared.applicant.professionalSummary,
+        applicantSkills: prepared.applicant.skills,
         jobTitle: application.jobSnapshot.title,
         company: application.jobSnapshot.company,
         resume,
@@ -575,7 +764,7 @@ export class ApplicationSubmissionService {
       }
 
       claimedApplication.result = "submitted";
-      claimedApplication.resultMessage = `Email sent successfully. Message ID: ${emailResult.messageId}`;
+      claimedApplication.resultMessage = `Email accepted by the SMTP server. Delivery and employer review are not confirmed. Message ID: ${emailResult.messageId}`;
       claimedApplication.submittedAt = new Date();
       try {
         await claimedApplication.save();

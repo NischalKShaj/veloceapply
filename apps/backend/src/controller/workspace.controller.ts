@@ -251,7 +251,8 @@ class WorkspaceController {
       if (result.status === "submitted") {
         return res.status(200).json({
           success: true,
-          message: "Application email sent",
+          message:
+            "Application email accepted by the SMTP server; delivery is not confirmed",
           data: { id: applicationId, messageId: result.messageId },
         });
       }
@@ -272,6 +273,58 @@ class WorkspaceController {
       return res.status(500).json({
         success: false,
         message: "Failed to send prepared application email",
+      });
+    }
+  }
+
+  async approveDiscoveredEmail(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const applicationId = req.params.applicationId;
+    if (
+      typeof applicationId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application ID",
+      });
+    }
+
+    try {
+      const result =
+        await ApplicationSubmissionService.approveDiscoveredEmail(
+          userId,
+          applicationId,
+        );
+      if (result.status === "approved") {
+        return res.status(200).json({
+          success: true,
+          message: "Company email recipient approved",
+          data: { id: applicationId, verificationStatus: "verified" },
+        });
+      }
+      if (result.status === "rejected") {
+        return res.status(409).json({
+          success: false,
+          message: result.message,
+        });
+      }
+      return res.status(409).json({
+        success: false,
+        message: "Application is not awaiting recipient approval.",
+      });
+    } catch (error) {
+      console.error(
+        "[WorkspaceController] Company email approval failed:",
+        error,
+      );
+      return res.status(500).json({
+        success: false,
+        message: "Failed to approve company email recipient",
       });
     }
   }

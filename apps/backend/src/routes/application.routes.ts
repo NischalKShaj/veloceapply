@@ -25,6 +25,11 @@ router.patch(
   AuthMiddleware.authenticate,
   WorkspaceController.sendPreparedEmail,
 );
+router.patch(
+  "/:applicationId/approve-email-recipient",
+  AuthMiddleware.authenticate,
+  WorkspaceController.approveDiscoveredEmail,
+);
 router.get(
   "/",
   AuthMiddleware.authenticate,

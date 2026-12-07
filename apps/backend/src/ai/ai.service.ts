@@ -110,6 +110,19 @@ class AIService {
     );
   }
 
+  async researchText(prompt: string): Promise<string> {
+    if (!prompt.trim()) {
+      throw new Error("Prompt cannot be empty");
+    }
+
+    return this.executeWithFallback((provider) => {
+      if (!provider.researchText) {
+        throw new Error("AI provider does not support live web research");
+      }
+      return provider.researchText(prompt);
+    });
+  }
+
   async extractResumeProfile(resumeText: string): Promise<ResumeProfile> {
     if (!resumeText.trim()) {
       throw new Error("Resume text cannot be empty");

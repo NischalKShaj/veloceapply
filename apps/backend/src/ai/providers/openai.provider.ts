@@ -47,6 +47,27 @@ class OpenAIProvider implements IAIProvider {
 
     return generatedText;
   }
+
+  async researchText(prompt: string): Promise<string> {
+    const client = this.getClient();
+    const model = process.env.OPENAI_MODEL;
+
+    if (!model) {
+      throw new Error("OPENAI_MODEL is not configured");
+    }
+
+    const response = await client.responses.create({
+      model,
+      input: prompt,
+      tools: [{ type: "web_search_preview" }],
+    });
+
+    if (!response.output_text) {
+      throw new Error("OpenAI returned an empty research response");
+    }
+
+    return response.output_text;
+  }
 }
 
 export default new OpenAIProvider();

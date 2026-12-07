@@ -167,6 +167,13 @@ export interface ApplicationDetails extends ApplicationListing {
   source: string;
   externalId: string;
   applicationEmail: string | null;
+  applicationEmailType: string | null;
+  applicationEmailSource: string | null;
+  applicationEmailVerificationStatus: string | null;
+  applicationEmailDiscoveredAt: string | null;
+  applicationEmailApprovedAt: string | null;
+  applicationEmailVerified: boolean;
+  hasDiscoveredEmailContact: boolean;
 }
 
 export interface PaginatedResult<T> {
@@ -451,6 +458,22 @@ export function authorizeBrowserSubmission(applicationId: string) {
     browserExecutionStatus: BrowserExecutionStatus;
   }>(
     `/applications/${encodeURIComponent(applicationId)}/authorize-browser-submission`,
+    { method: "PATCH" },
+  );
+}
+
+export function approveDiscoveredEmailRecipient(applicationId: string) {
+  return apiRequest<{
+    id: string;
+    verificationStatus: "verified";
+  }>(`/applications/${encodeURIComponent(applicationId)}/approve-email-recipient`, {
+    method: "PATCH",
+  });
+}
+
+export function sendPreparedEmail(applicationId: string) {
+  return apiRequest<{ id: string; messageId: string }>(
+    `/applications/${encodeURIComponent(applicationId)}/send-email`,
     { method: "PATCH" },
   );
 }

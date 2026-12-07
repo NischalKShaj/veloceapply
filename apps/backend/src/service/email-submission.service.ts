@@ -7,6 +7,8 @@ interface ApplicationEmailData {
   recipientEmail: string;
   applicantName: string;
   applicantEmail: string;
+  applicantSummary?: string | null;
+  applicantSkills?: string[];
   jobTitle: string;
   company: string;
   resume: {
@@ -18,6 +20,10 @@ interface ApplicationEmailData {
 
 class EmailSubmissionService {
   async sendApplicationEmail(data: ApplicationEmailData) {
+    if (data.resume.mimeType !== "application/pdf") {
+      throw new Error("Only the original resume PDF can be attached");
+    }
+
     const gmailUser = process.env.GMAIL_USER;
     const gmailPassword = process.env.GMAIL_APP_PASSWORD;
 
@@ -44,6 +50,7 @@ class EmailSubmissionService {
 
 I am writing to express my interest in the ${data.jobTitle} position at ${data.company}.
 
+${data.applicantSummary ? `My professional background: ${data.applicantSummary}\n\n` : ""}${data.applicantSkills?.length ? `Relevant skills include: ${data.applicantSkills.join(", ")}.\n\n` : ""}
 Please find my resume attached for your consideration.
 
 I would appreciate the opportunity to discuss how my skills and experience align with this position.
