@@ -6,7 +6,7 @@ import { UnrecoverableError } from "bullmq";
 
 import RedisConfig from "../../config/redis.config.js";
 
-const MAX_DAILY_REQUEST_LIMIT = 5;
+const MAX_DAILY_REQUEST_LIMIT = 8;
 
 class JobvettaQuotaService {
   private readonly redis = new Redis(RedisConfig);
