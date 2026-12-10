@@ -7,6 +7,7 @@ import type {
   ExternalJob,
 } from "../../types/job.interface.js";
 import { UnrecoverableError } from "bullmq";
+import JobModel from "../../models/job.model.js";
 import JobvettaQuotaService from "./jobvetta-quota.service.js";
 
 interface JobvettaJobSummary {
@@ -196,8 +197,11 @@ class JobvettaProvider implements IJobSource {
       limit: "10",
     });
 
-    if (criteria.preferredLocations.length) {
-      params.set("location", criteria.preferredLocations[0]);
+    const cityLocations = criteria.preferredLocations.filter(
+      (location) => location.trim().toLowerCase() !== "remote",
+    );
+    if (cityLocations.length > 0) {
+      params.set("location", cityLocations[0]);
     }
 
     await JobvettaQuotaService.consumeRequest();
@@ -221,9 +225,22 @@ class JobvettaProvider implements IJobSource {
     }
 
     const data = (await response.json()) as JobvettaSearchResponse;
+    const candidateIds = data.jobs.map((job) => job.job_id);
+    const existingJobs = candidateIds.length
+      ? await JobModel.find({
+          source: this.name,
+          externalId: { $in: candidateIds },
+        }).select("externalId")
+      : [];
+    const existingIds = new Set(existingJobs.map((job) => job.externalId));
+    const unseenJobs = data.jobs.filter((job) => !existingIds.has(job.job_id));
+
+    if (unseenJobs.length === 0) {
+      return [];
+    }
 
     const detailRequestLimit = remainingRequests - 1;
-    const jobsToProcess = data.jobs.slice(0, detailRequestLimit);
+    const jobsToProcess = unseenJobs.slice(0, detailRequestLimit);
 
     const results = await Promise.allSettled(
       jobsToProcess.map(async (job) => {

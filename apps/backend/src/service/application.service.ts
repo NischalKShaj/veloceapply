@@ -63,6 +63,17 @@ class ApplicationService {
       throw new Error("Please upload your resume before applying");
     }
 
+    if (
+      resume &&
+      !options.allowMissingResume &&
+      (resume.originalResume.mimeType !== "application/pdf" ||
+        !resume.originalResume.sha256)
+    ) {
+      throw new Error(
+        "Please upload a valid original PDF resume before applying",
+      );
+    }
+
     return {
       job: {
         id: job._id,

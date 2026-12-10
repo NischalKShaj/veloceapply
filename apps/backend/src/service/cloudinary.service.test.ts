@@ -110,6 +110,33 @@ describe("CloudinaryService resume retrieval", () => {
     });
   });
 
+  it("rejects non-PDF files and malformed PDF bytes on upload", async () => {
+    const docxFile = {
+      originalname: "resume.docx",
+      buffer: Buffer.from("PK\u0003\u0004fake-docx"),
+      size: 13,
+      mimetype:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    } as Express.Multer.File;
+
+    await expect(
+      CloudinaryService.uploadResume(docxFile, "user-1"),
+    ).rejects.toThrow("Only original PDF resumes are supported");
+
+    const invalidPdf = {
+      originalname: "resume.pdf",
+      buffer: Buffer.from("not a pdf"),
+      size: 9,
+      mimetype: "application/pdf",
+    } as Express.Multer.File;
+
+    await expect(
+      CloudinaryService.uploadResume(invalidPdf, "user-1"),
+    ).rejects.toThrow("not a valid PDF");
+
+    expect(mocks.uploadStream).not.toHaveBeenCalled();
+  });
+
   it("downloads the authenticated raw PDF and verifies response metadata and exact bytes", async () => {
     const downloaded = await CloudinaryService.downloadResume(
       "resume/controlled",

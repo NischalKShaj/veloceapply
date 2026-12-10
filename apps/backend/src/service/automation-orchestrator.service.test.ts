@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UnrecoverableError } from "bullmq";
 
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
+import DiscoveryRunModel from "../models/discovery-run.model.js";
 import UserJobMatchModel from "../models/user-job-match.model.js";
 import ApplicationModel from "../models/application.model.js";
 import JobModel from "../models/job.model.js";
 
+import ApplicationQuotaService from "./application-quota.service.js";
 import JobDiscoveryService from "./job-discovery.service.js";
+import JobIngestionService from "./job.service.js";
 import JobMatchingPipelineService from "./job-matching-pipeline.service.js";
 import ApplicationSubmissionService from "./application-submission.service.js";
 
@@ -14,6 +18,13 @@ import AutomationOrchestratorService from "./automation-orchestrator.service.js"
 vi.mock("../models/candidatePreference.model.js", () => ({
   default: {
     findOne: vi.fn(),
+  },
+}));
+
+vi.mock("../models/discovery-run.model.js", () => ({
+  default: {
+    create: vi.fn(),
+    updateOne: vi.fn(),
   },
 }));
 
@@ -36,9 +47,21 @@ vi.mock("../models/job.model.js", () => ({
   },
 }));
 
+vi.mock("./application-quota.service.js", () => ({
+  default: {
+    getUsageToday: vi.fn(),
+  },
+}));
+
 vi.mock("./job-discovery.service.js", () => ({
   default: {
     discoverJobs: vi.fn(),
+  },
+}));
+
+vi.mock("./job.service.js", () => ({
+  default: {
+    expireStaleJobs: vi.fn(),
   },
 }));
 
@@ -84,8 +107,26 @@ describe("AutomationOrchestratorService", () => {
       preferences as never,
     );
 
+    vi.mocked(DiscoveryRunModel.create).mockResolvedValue({
+      _id: "run-1",
+    } as never);
+    vi.mocked(DiscoveryRunModel.updateOne).mockResolvedValue({} as never);
+    vi.mocked(JobIngestionService.expireStaleJobs).mockResolvedValue(0);
+
     vi.mocked(JobDiscoveryService.discoverJobs).mockResolvedValue({
-      discovered: 10,
+      provider: "jobvetta",
+      jobsFound: 10,
+      ingestion: { totalReceived: 10, inserted: 4, updated: 6, failed: 0 },
+      sources: [
+        {
+          name: "jobvetta",
+          status: "succeeded",
+          found: 10,
+          inserted: 4,
+          updated: 6,
+          error: null,
+        },
+      ],
     } as never);
 
     vi.mocked(JobMatchingPipelineService.matchJobsForUser).mockResolvedValue({
@@ -96,7 +137,7 @@ describe("AutomationOrchestratorService", () => {
       failed: 0,
     } as never);
 
-    vi.mocked(ApplicationModel.countDocuments).mockResolvedValue(0 as never);
+    vi.mocked(ApplicationQuotaService.getUsageToday).mockResolvedValue(0);
 
     vi.mocked(ApplicationModel.distinct).mockResolvedValue([] as never);
 
@@ -119,7 +160,7 @@ describe("AutomationOrchestratorService", () => {
   });
 
   it("should process only the remaining daily application limit", async () => {
-    vi.mocked(ApplicationModel.countDocuments).mockResolvedValue(3 as never);
+    vi.mocked(ApplicationQuotaService.getUsageToday).mockResolvedValue(3);
 
     mockQualifiedMatches([
       createMatch("match-1"),
@@ -140,7 +181,7 @@ describe("AutomationOrchestratorService", () => {
   });
 
   it("should skip applications when the daily limit is exhausted", async () => {
-    vi.mocked(ApplicationModel.countDocuments).mockResolvedValue(5 as never);
+    vi.mocked(ApplicationQuotaService.getUsageToday).mockResolvedValue(5);
 
     const result = await AutomationOrchestratorService.runAutomation(USER_ID);
 
@@ -165,7 +206,7 @@ describe("AutomationOrchestratorService", () => {
 
     const result = await AutomationOrchestratorService.runAutomation(USER_ID);
 
-    expect(ApplicationModel.countDocuments).toHaveBeenCalled();
+    expect(ApplicationQuotaService.getUsageToday).toHaveBeenCalledWith(USER_ID);
     expect(UserJobMatchModel.find).toHaveBeenCalledWith(
       expect.objectContaining({
         jobId: {
@@ -207,5 +248,89 @@ describe("AutomationOrchestratorService", () => {
     expect(
       ApplicationSubmissionService.submitApplication,
     ).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws UnrecoverableError immediately when automation is paused", async () => {
+    vi.mocked(CandidatePreferencesModel.findOne).mockResolvedValueOnce({
+      ...preferences,
+      isActive: false,
+    } as never);
+
+    await expect(
+      AutomationOrchestratorService.runAutomation(USER_ID),
+    ).rejects.toBeInstanceOf(UnrecoverableError);
+
+    expect(JobDiscoveryService.discoverJobs).not.toHaveBeenCalled();
+  });
+
+  it("stops processing applications if automation is paused mid-run", async () => {
+    vi.mocked(CandidatePreferencesModel.findOne)
+      .mockResolvedValueOnce(preferences as never)
+      .mockResolvedValueOnce(preferences as never)
+      .mockResolvedValueOnce({ ...preferences, isActive: false } as never);
+
+    mockQualifiedMatches([createMatch("match-1"), createMatch("match-2")]);
+
+    const result = await AutomationOrchestratorService.runAutomation(USER_ID);
+
+    expect(
+      ApplicationSubmissionService.submitApplication,
+    ).toHaveBeenCalledTimes(1);
+    expect(result.applications.processed).toBe(1);
+  });
+
+  it("does not count failed application submissions as processed", async () => {
+    vi.mocked(ApplicationSubmissionService.submitApplication).mockRejectedValue(
+      new Error("Daily application limit reached"),
+    );
+
+    mockQualifiedMatches([createMatch("match-1"), createMatch("match-2")]);
+
+    const result = await AutomationOrchestratorService.runAutomation(USER_ID);
+
+    expect(result.applications.processed).toBe(0);
+    expect(result.applications.remainingLimit).toBe(5);
+    expect(result.applications.results).toHaveLength(2);
+  });
+
+  it("records discovery run telemetry as partial when a source fails", async () => {
+    vi.mocked(JobDiscoveryService.discoverJobs).mockResolvedValueOnce({
+      provider: "remotive",
+      jobsFound: 3,
+      ingestion: { totalReceived: 3, inserted: 2, updated: 1, failed: 0 },
+      sources: [
+        {
+          name: "jobvetta",
+          status: "failed",
+          found: 0,
+          inserted: 0,
+          updated: 0,
+          error: "Quota exhausted",
+        },
+        {
+          name: "remotive",
+          status: "succeeded",
+          found: 3,
+          inserted: 2,
+          updated: 1,
+          error: null,
+        },
+      ],
+    } as never);
+
+    await AutomationOrchestratorService.runAutomation(USER_ID);
+
+    expect(DiscoveryRunModel.updateOne).toHaveBeenCalledWith(
+      { _id: "run-1" },
+      {
+        $set: expect.objectContaining({
+          status: "partial",
+          totalFound: 3,
+          totalInserted: 2,
+          totalUpdated: 1,
+          jobsMatched: 5,
+        }),
+      },
+    );
   });
 });

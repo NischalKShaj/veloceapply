@@ -528,9 +528,9 @@ describe("application execution queue-to-worker integration", () => {
     ).toMatchObject({ status: "conflict" });
   }, 60_000);
 
-  it("automatically authorizes only an eligible application after browser preflight", async () => {
+  it("keeps browser submission awaiting explicit manual authorization even when autoSubmitEnabled and gate are enabled", async () => {
     process.env.GREENHOUSE_SUBMISSION_ENABLED = "true";
-    const { submissionService } = await startWorker(true);
+    const { executionService, submissionService } = await startWorker(true);
     const application = await createApplication(
       "apply",
       submissionService,
@@ -538,22 +538,28 @@ describe("application execution queue-to-worker integration", () => {
       true,
     );
 
+    const prepared = await waitForApplication(
+      application.id,
+      (record) => record.browserExecutionStatus === "awaiting_authorization",
+    );
+
+    expect(prepared.result).toBe("prepared");
+    expect(prepared.authorizationSource).toBeNull();
+    expect(prepared.externalSubmissionAuthorizedAt).toBeNull();
+    expect(observations.get(application.id)).toHaveLength(1);
+    expect(observations.get(application.id)?.[0].submitted).toBe(false);
+
+    await expect(
+      executionService.authorizeAndQueue(application.userId, application.id),
+    ).resolves.toMatchObject({ status: "queued" });
+
     const submitted = await waitForApplication(
       application.id,
       (record) => record.browserExecutionStatus === "submitted",
     );
-
     expect(submitted.result).toBe("submitted");
-    expect(submitted.authorizationSource).toBe("automatic");
-    expect(submitted.externalSubmissionAuthorizedAt).toBeInstanceOf(Date);
-    expect(submitted.authorizationPolicySnapshot).toMatchObject({
-      autoSubmitEnabled: true,
-      minimumMatchScore: 75,
-      dailyApplicationLimit: 5,
-    });
-    expect(submitted.browserExecutionAttempts).toBe(2);
+    expect(submitted.authorizationSource).toBe("manual");
     expect(observations.get(application.id)).toHaveLength(2);
-    expect(observations.get(application.id)?.[0].submitted).toBe(false);
     expect(observations.get(application.id)?.[1].submitted).toBe(true);
   }, 60_000);
 

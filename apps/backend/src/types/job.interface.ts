@@ -17,7 +17,11 @@ export type JobSearchCriteria = Pick<
 
 export type ExternalJob = Omit<
   Job,
-  "discoveredAt" | "isActive" | "verifiedApplicationEmail"
+  | "discoveredAt"
+  | "isActive"
+  | "verifiedApplicationEmail"
+  | "canonicalUrl"
+  | "lastSeenAt"
 >;
 
 export interface IJobSource {

@@ -4,6 +4,7 @@ import ApplicationModel from "../models/application.model.js";
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import JobModel from "../models/job.model.js";
 import UserJobMatchModel from "../models/user-job-match.model.js";
+import ApplicationQuotaService from "./application-quota.service.js";
 import type {
   ApplicationResult,
   BrowserExecutionStatus,
@@ -93,17 +94,6 @@ export interface JobDetails {
 
 const escapeRegex = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-const getIndiaStartOfDay = (date: Date) => {
-  const indiaDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-
-  return new Date(`${indiaDate}T00:00:00+05:30`);
-};
 
 class WorkspaceQueryService {
   private getUserObjectId(userId: string) {
@@ -533,7 +523,6 @@ class WorkspaceQueryService {
 
   async getDashboard(userId: string) {
     const userObjectId = this.getUserObjectId(userId);
-    const startOfDay = getIndiaStartOfDay(new Date());
 
     const [
       jobCountsResult,
@@ -570,10 +559,7 @@ class WorkspaceQueryService {
         { $match: { userId: userObjectId } },
         { $group: { _id: "$result", count: { $sum: 1 } } },
       ]),
-      ApplicationModel.countDocuments({
-        userId: userObjectId,
-        createdAt: { $gte: startOfDay },
-      }),
+      ApplicationQuotaService.getUsageToday(userId),
       CandidatePreferencesModel.findOne({ userId: userObjectId }),
     ]);
 

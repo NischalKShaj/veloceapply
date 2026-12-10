@@ -4,6 +4,7 @@
 import type { Request, Response } from "express";
 
 import CandidatePreferencesService from "../service/candidate.service";
+import AutomationSchedulerService from "../service/automation-scheduler.service.js";
 import { CandidatePreferencesSchema } from "../validators/candidate-preference.validator";
 
 class CandidatePreferencesController {
@@ -32,6 +33,15 @@ class CandidatePreferencesController {
         req.userId,
         validationResult.data,
       );
+
+      if (preferences.isActive) {
+        await AutomationSchedulerService.scheduleDiscoveryRun(
+          req.userId,
+          preferences.discoveryIntervalMinutes,
+        );
+      } else {
+        await AutomationSchedulerService.removeDailyRun(req.userId);
+      }
 
       res.status(200).json({
         success: true,

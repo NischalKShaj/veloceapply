@@ -26,6 +26,8 @@ export const CandidatePreferencesSchema = z.object({
 
   dailyApplicationLimit: z.number().int().min(1).max(50),
 
+  discoveryIntervalMinutes: z.number().int().min(30).max(1440).optional(),
+
   isActive: z.boolean(),
 });
 

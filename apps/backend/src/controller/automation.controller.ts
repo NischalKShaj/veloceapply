@@ -32,7 +32,10 @@ class AutomationController {
       let jobId: string | undefined;
 
       try {
-        await AutomationSchedulerService.scheduleDailyRun(userId);
+        await AutomationSchedulerService.scheduleDiscoveryRun(
+          userId,
+          preferences.discoveryIntervalMinutes,
+        );
 
         const job = await AutomationQueue.add(
           "run-automation",
@@ -40,7 +43,7 @@ class AutomationController {
             userId,
           },
           {
-            jobId: `automation-${userId}`,
+            deduplication: { id: `automation-${userId}` },
             attempts: 3,
             removeOnComplete: true,
             removeOnFail: { age: 604800 },
@@ -71,10 +74,11 @@ class AutomationController {
 
       return res.status(202).json({
         success: true,
-        message: "Automation run queued and scheduled daily",
+        message: "Continuous discovery queued and scheduled",
         data: {
           jobId,
           status: "queued",
+          intervalMinutes: preferences.discoveryIntervalMinutes ?? 45,
         },
       });
     } catch (error) {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const modelMocks = vi.hoisted(() => ({
   applicationAggregate: vi.fn(),
-  applicationCountDocuments: vi.fn(),
+  getUsageToday: vi.fn(),
   preferencesFindOne: vi.fn(),
   matchAggregate: vi.fn(),
 }));
@@ -10,8 +10,13 @@ const modelMocks = vi.hoisted(() => ({
 vi.mock("../models/application.model.js", () => ({
   default: {
     aggregate: modelMocks.applicationAggregate,
-    countDocuments: modelMocks.applicationCountDocuments,
     collection: { name: "applications" },
+  },
+}));
+
+vi.mock("./application-quota.service.js", () => ({
+  default: {
+    getUsageToday: modelMocks.getUsageToday,
   },
 }));
 
@@ -280,7 +285,7 @@ describe("WorkspaceQueryService", () => {
       { _id: "prepared", count: 1 },
       { _id: "failed", count: 1 },
     ]);
-    modelMocks.applicationCountDocuments.mockResolvedValueOnce(1);
+    modelMocks.getUsageToday.mockResolvedValueOnce(1);
     modelMocks.preferencesFindOne.mockResolvedValueOnce({
       dailyApplicationLimit: 5,
       isActive: true,

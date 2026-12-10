@@ -65,14 +65,14 @@ describe("JobvettaQuotaService", () => {
     expect(redisKey).toMatch(/^jobvetta:requests:\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("should not exceed the five-request provider allowance", async () => {
+  it("should default to the configured eight-request allowance", async () => {
     redisMocks.eval.mockResolvedValueOnce(1);
 
     await JobvettaQuotaService.consumeRequest();
 
     const dailyLimit = redisMocks.eval.mock.calls[0][3];
 
-    expect(dailyLimit).toBe(5);
+    expect(dailyLimit).toBe(8);
   });
 
   it("should report the remaining daily request budget", async () => {
@@ -80,7 +80,7 @@ describe("JobvettaQuotaService", () => {
 
     await expect(
       JobvettaQuotaService.getRemainingRequests(),
-    ).resolves.toBe(3);
+    ).resolves.toBe(6);
 
     expect(redisMocks.get).toHaveBeenCalledWith(
       expect.stringMatching(/^jobvetta:requests:\d{4}-\d{2}-\d{2}$/),

@@ -37,17 +37,6 @@ export class ApplicationExecutionWorkerService {
             job.data.applicationId,
             outcome,
           );
-          if (
-            outcome.status === "awaiting_authorization" &&
-            this.browserAutomation.canSubmitApplications
-          ) {
-            const authorization =
-              await this.executionService.authorizeAutomatically(
-                job.data.applicationId,
-                context.resume.sha256,
-              );
-            return { ...outcome, automaticAuthorization: authorization.status };
-          }
 
           return outcome;
         } catch (error) {

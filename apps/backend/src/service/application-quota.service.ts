@@ -42,6 +42,7 @@ class ApplicationQuotaService {
     const existingApplications = await ApplicationModel.countDocuments({
       userId: userObjectId,
       createdAt: { $gte: start },
+      result: { $ne: "failed" },
       ...(excludeApplicationId
         ? { _id: { $ne: new mongoose.Types.ObjectId(excludeApplicationId) } }
         : {}),
@@ -70,8 +71,8 @@ class ApplicationQuotaService {
                 {
                   $add: [
                     {
-                      $ifNull: [
-                        "$dailyApplicationUsageCount",
+                      $max: [
+                        { $ifNull: ["$dailyApplicationUsageCount", 0] },
                         existingApplications,
                       ],
                     },
@@ -88,6 +89,30 @@ class ApplicationQuotaService {
     );
 
     return user ? { dateKey } : null;
+  }
+
+  async getUsageToday(userId: string): Promise<number> {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      throw new Error("Invalid user ID");
+    }
+
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const { dateKey, start } = getIndiaDay(new Date());
+    const [existingApplications, user] = await Promise.all([
+      ApplicationModel.countDocuments({
+        userId: userObjectId,
+        createdAt: { $gte: start },
+        result: { $ne: "failed" },
+      }),
+      User.findById(userObjectId),
+    ]);
+
+    const userUsage =
+      user?.dailyApplicationUsageDate === dateKey
+        ? Math.max(0, user.dailyApplicationUsageCount ?? 0)
+        : 0;
+
+    return Math.max(existingApplications, userUsage);
   }
 
   async releaseDailySlot(

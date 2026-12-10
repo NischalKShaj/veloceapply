@@ -2,24 +2,21 @@
 
 // importing the required modules
 import pdfParse from "pdf-parse";
-import mammoth from "mammoth";
 
 class ResumeParser {
   async extractText(buffer: Buffer, mimetype: string): Promise<string> {
-    let extractedText = "";
-
-    if (mimetype === "application/pdf") {
-      const result = await pdfParse(buffer);
-      extractedText = result.text;
-    } else if (
-      mimetype ===
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ) {
-      const result = await mammoth.extractRawText({ buffer });
-      extractedText = result.value;
-    } else {
-      throw new Error("Unsupported resume format");
+    if (mimetype !== "application/pdf") {
+      throw new Error("Only PDF resumes are supported");
     }
+
+    const pdfHeader = buffer.subarray(0, 5).toString("ascii");
+    const pdfTrailer = buffer.subarray(Math.max(0, buffer.length - 1024));
+    if (pdfHeader !== "%PDF-" || !pdfTrailer.includes(Buffer.from("%%EOF"))) {
+      throw new Error("Uploaded resume is not a valid PDF document");
+    }
+
+    const result = await pdfParse(buffer);
+    const extractedText = result.text;
 
     const cleanedText = extractedText
       .replace(/\r\n/g, "\n")

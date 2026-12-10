@@ -27,12 +27,14 @@ export interface Job {
   source: string;
   externalId: string;
   applicationUrl: string;
+  canonicalUrl?: string | null;
 
   applicationEmail: string | null;
   verifiedApplicationEmail: string | null;
 
   postedAt: Date | null;
   discoveredAt: Date;
+  lastSeenAt?: Date;
 
   isActive: boolean;
 }
@@ -124,6 +126,11 @@ const jobSchema = new Schema<JobDocument>(
       required: true,
     },
 
+    canonicalUrl: {
+      type: String,
+      default: null,
+    },
+
     applicationEmail: {
       type: String,
       default: null,
@@ -148,6 +155,11 @@ const jobSchema = new Schema<JobDocument>(
       default: Date.now,
     },
 
+    lastSeenAt: {
+      type: Date,
+      default: Date.now,
+    },
+
     isActive: {
       type: Boolean,
       default: true,
@@ -160,6 +172,8 @@ const jobSchema = new Schema<JobDocument>(
 
 // Prevent duplicate jobs from the same source.
 jobSchema.index({ source: 1, externalId: 1 }, { unique: true });
+jobSchema.index({ canonicalUrl: 1 });
+jobSchema.index({ isActive: 1, lastSeenAt: 1 });
 
 const JobModel = mongoose.model<JobDocument>("Job", jobSchema);
 

@@ -33,6 +33,22 @@ class CloudinaryService {
       throw new Error("Resume file size is invalid.");
     }
 
+    const format = file.originalname.split(".").pop()?.toLowerCase();
+    if (file.mimetype !== "application/pdf" || format !== "pdf") {
+      throw new Error("Only original PDF resumes are supported.");
+    }
+
+    const pdfHeader = file.buffer.subarray(0, 5).toString("ascii");
+    const pdfTrailer = file.buffer.subarray(
+      Math.max(0, file.buffer.length - 1024),
+    );
+    if (
+      pdfHeader !== "%PDF-" ||
+      !pdfTrailer.includes(Buffer.from("%%EOF"))
+    ) {
+      throw new Error("Uploaded resume is not a valid PDF.");
+    }
+
     const safeFileName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
 
     const publicId = `${userId}/${randomUUID()}-${safeFileName}`;

@@ -12,13 +12,11 @@ class ResumeUploadMiddleware {
     file: Express.Multer.File,
     callback: FileFilterCallback,
   ): void {
-    const allowedMimeTypes = [
-      "application/pdf",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ];
+    const isPdfMimeType = file.mimetype === "application/pdf";
+    const isPdfExtension = file.originalname.toLowerCase().endsWith(".pdf");
 
-    if (!allowedMimeTypes.includes(file.mimetype)) {
-      return callback(new Error("Only PDF and DOCX files are allowed"));
+    if (!isPdfMimeType || !isPdfExtension) {
+      return callback(new Error("Only PDF files are allowed"));
     }
 
     callback(null, true);

@@ -3,18 +3,14 @@ import type { Queue } from "bullmq";
 
 import ApplicationModel from "../models/application.model.js";
 import type { ApplicationDocument } from "../models/application.model.js";
-import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import ApplicationExecutionQueue, {
   type ApplicationExecutionJobData,
 } from "../queue/application-execution.queue.js";
 import JobModel from "../models/job.model.js";
 import ResumeProfileModel from "../models/resume.model.js";
-import UserJobMatchModel from "../models/user-job-match.model.js";
-import { User } from "../models/user.model.js";
 import CloudinaryService, {
   type ResumeDownloadExpectation,
 } from "./cloudinary.service.js";
-import ApplicationQuotaService from "./application-quota.service.js";
 
 export interface BrowserApplicationContext {
   applicationId: string;
@@ -221,135 +217,12 @@ export class ApplicationExecutionService {
   }
 
   async authorizeAutomatically(
-    applicationId: string,
-    verifiedResumeSha256: string,
+    _applicationId: string,
+    _verifiedResumeSha256: string,
   ) {
-    const applicationObjectId = objectId(applicationId, "application ID");
-    if (process.env.GREENHOUSE_SUBMISSION_ENABLED !== "true") {
-      return { status: "disabled" as const };
-    }
-
-    const application = await ApplicationModel.findOne({
-      _id: applicationObjectId,
-      method: "external_portal",
-      result: "prepared",
-      browserExecutionStatus: "awaiting_authorization",
-      externalSubmissionAuthorizedAt: null,
-      authorizationSource: null,
-    });
-    if (!application) return { status: "not_eligible" as const };
-
-    const [user, preferences, match, resume, duplicateCount] =
-      await Promise.all([
-        User.findOne({
-          _id: application.userId,
-          autoSubmitEnabled: true,
-        }),
-        CandidatePreferencesModel.findOne({ userId: application.userId }),
-        UserJobMatchModel.findOne({
-          _id: application.matchId,
-          userId: application.userId,
-          jobId: application.jobId,
-        }),
-        application.resumeProfileId
-          ? ResumeProfileModel.findOne({
-              _id: application.resumeProfileId,
-              userId: application.userId,
-            })
-          : Promise.resolve(null),
-        ApplicationModel.countDocuments({
-          userId: application.userId,
-          jobId: application.jobId,
-          _id: { $ne: application._id },
-        }),
-      ]);
-
-    if (
-      !user ||
-      !preferences ||
-      !match?.isQualified ||
-      match.overallScore < preferences.minMatchScore ||
-      duplicateCount > 0 ||
-      !resume ||
-      resume.originalResume.mimeType !== "application/pdf" ||
-      !resume.originalResume.sha256 ||
-      resume.originalResume.sha256 !== verifiedResumeSha256
-    ) {
-      return { status: "not_eligible" as const };
-    }
-
-    const today = ApplicationQuotaService.getTodayDateKey();
-    let reservationDate = application.dailyLimitReservationDate;
-    let reservation:
-      | Awaited<
-          ReturnType<typeof ApplicationQuotaService.reserveDailySlot>
-        >
-      | null = null;
-
-    if (
-      reservationDate !== today ||
-      user.dailyApplicationUsageDate !== today ||
-      user.dailyApplicationUsageCount > preferences.dailyApplicationLimit
-    ) {
-      reservation = await ApplicationQuotaService.reserveDailySlot(
-        user._id.toString(),
-        preferences.dailyApplicationLimit,
-        application._id.toString(),
-      );
-      if (!reservation) return { status: "daily_limit_reached" as const };
-      reservationDate = reservation.dateKey;
-    }
-
-    const authorizedAt = new Date();
-    const authorized = await ApplicationModel.findOneAndUpdate(
-      {
-        _id: applicationObjectId,
-        userId: application.userId,
-        method: "external_portal",
-        result: "prepared",
-        browserExecutionStatus: "awaiting_authorization",
-        externalSubmissionAuthorizedAt: null,
-        authorizationSource: null,
-      },
-      {
-        $set: {
-          externalSubmissionAuthorizedAt: authorizedAt,
-          authorizationSource: "automatic",
-          authorizationPolicySnapshot: {
-            autoSubmitEnabled: true,
-            matchScore: match.overallScore,
-            minimumMatchScore: preferences.minMatchScore,
-            dailyApplicationLimit: preferences.dailyApplicationLimit,
-          },
-          dailyLimitReservationDate: reservationDate,
-          browserExecutionStatus: "queued",
-          browserExecutionMessage:
-            "Automatically authorized by the user's current submission policy.",
-          browserExecutionFinishedAt: null,
-        },
-      },
-      { returnDocument: "after" },
-    );
-
-    if (!authorized) {
-      if (reservation) {
-        await ApplicationQuotaService.releaseDailySlot(
-          user._id.toString(),
-          reservation,
-        );
-      }
-      return { status: "not_eligible" as const };
-    }
-
-    await this.enqueue(
-      applicationId,
-      `application-${applicationId}-submit-${authorizedAt.getTime()}`,
-    );
-
-    return {
-      status: "queued" as const,
-      applicationId: authorized._id.toString(),
-    };
+    // Automatic browser authorization is disabled; every portal submission
+    // requires explicit manual user approval via authorizeAndQueue.
+    return { status: "disabled" as const };
   }
 
   async claimExecution(applicationId: string) {

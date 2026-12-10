@@ -5,10 +5,7 @@ import mongoose from "mongoose";
 
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import ApplicationModel from "../models/application.model.js";
-import type {
-  ApplicationDocument,
-  AuthorizationPolicySnapshot,
-} from "../models/application.model.js";
+import type { ApplicationDocument } from "../models/application.model.js";
 import { User } from "../models/user.model.js";
 
 import ApplicationService from "./application.service.js";
@@ -198,12 +195,21 @@ export class ApplicationSubmissionService {
     options: { source?: SubmissionSource } = {},
   ) {
     const source = options.source ?? "manual";
-    // Prepare application details
+    // Prepare application details (original PDF resume is strictly required)
     const application = await ApplicationService.prepareApplication(
       userId,
       matchId,
-      { allowMissingResume: true },
     );
+
+    if (
+      !application.resume ||
+      application.resume.mimeType !== "application/pdf" ||
+      !application.resume.sha256
+    ) {
+      throw new Error(
+        "A valid original PDF resume is required before preparing an application",
+      );
+    }
 
     // Check for an existing application
     const existingApplication = await ApplicationModel.findOne({
@@ -224,13 +230,12 @@ export class ApplicationSubmissionService {
     let emailRecipientVerified =
       method === "email" && application.job.applicationEmailVerified;
 
-    let autoSubmitEnabled = false;
     let reservation: Awaited<
       ReturnType<typeof ApplicationQuotaService.reserveDailySlot>
     > = null;
 
+    const preferences = await CandidatePreferencesModel.findOne({ userId });
     if (source === "automation") {
-      const preferences = await CandidatePreferencesModel.findOne({ userId });
       if (!preferences) {
         throw new Error("Candidate preferences not found");
       }
@@ -240,30 +245,25 @@ export class ApplicationSubmissionService {
       ) {
         throw new Error("Persisted qualification does not meet preferences");
       }
+    }
 
-      const user = await User.findById(userId);
-      autoSubmitEnabled = user?.autoSubmitEnabled === true;
-
-      if (application.resume) {
-        reservation = await ApplicationQuotaService.reserveDailySlot(
-          userId,
-          preferences.dailyApplicationLimit,
-        );
-        if (!reservation) {
-          throw new Error("Daily application limit reached");
-        }
+    if (preferences) {
+      reservation = await ApplicationQuotaService.reserveDailySlot(
+        userId,
+        preferences.dailyApplicationLimit,
+      );
+      if (!reservation) {
+        throw new Error("Daily application limit reached");
       }
     }
 
     const manualEmailSubmission =
       source === "manual" &&
       method === "email" &&
-      emailRecipientVerified &&
-      Boolean(application.resume);
+      emailRecipientVerified;
     let deferEmailSubmission =
       method === "email" &&
-      (!emailRecipientVerified ||
-        (source === "automation" && !autoSubmitEnabled));
+      (source === "automation" || !emailRecipientVerified);
 
     // Create application record before submission
     let applicationRecord: ApplicationDocument;
@@ -272,7 +272,7 @@ export class ApplicationSubmissionService {
         userId,
         jobId: application.job.id,
         matchId: application.match.id,
-        resumeProfileId: application.resume?.profileId ?? null,
+        resumeProfileId: application.resume.profileId,
         companyEmailContactId: null,
 
         jobSnapshot: {
@@ -292,22 +292,14 @@ export class ApplicationSubmissionService {
         },
 
         method,
-        result: application.resume
-          ? manualEmailSubmission
-            ? "in_progress"
-            : "prepared"
-          : source === "automation"
-            ? "prepared"
-            : "failed",
-        resultMessage: application.resume
-          ? manualEmailSubmission
-            ? "Application email submission is in progress."
-            : deferEmailSubmission
-              ? emailRecipientVerified
-                ? "Application email prepared for manual sending."
-                : "Application email recipient is unverified; manual review is required."
-              : "Application prepared for submission."
-          : "Application could not be processed because no resume is available.",
+        result: manualEmailSubmission ? "in_progress" : "prepared",
+        resultMessage: manualEmailSubmission
+          ? "Application email submission is in progress."
+          : deferEmailSubmission
+            ? emailRecipientVerified
+              ? "Application email prepared for manual sending."
+              : "Application email recipient is unverified; manual review is required."
+            : "Application prepared for submission.",
         ...(manualEmailSubmission
           ? {
               externalSubmissionAuthorizedAt: new Date(),
@@ -426,25 +418,19 @@ export class ApplicationSubmissionService {
       }
     }
 
-    if (!application.resume) {
-      if (source === "automation") {
-        return {
-          success: false,
-          result: "prepared" as const,
-          applicationId: applicationRecord._id,
-          message: "A resume is required before this application can proceed.",
-        };
-      }
-      throw new Error(
-        "Application could not be processed because no resume is available",
-      );
-    }
-
     // External portal fallback
     if (method === "external_portal") {
-      await this.applicationExecutionService.enqueuePreparedApplication(
-        applicationRecord._id.toString(),
-      );
+      try {
+        await this.applicationExecutionService.enqueuePreparedApplication(
+          applicationRecord._id.toString(),
+        );
+      } catch (error) {
+        await ApplicationModel.deleteOne({ _id: applicationRecord._id });
+        if (reservation) {
+          await ApplicationQuotaService.releaseDailySlot(userId, reservation);
+        }
+        throw error;
+      }
 
       return {
         success: true,
@@ -456,7 +442,7 @@ export class ApplicationSubmissionService {
       };
     }
 
-    if (deferEmailSubmission) {
+    if (deferEmailSubmission || source === "automation") {
       return {
         success: true,
         result: "prepared" as const,
@@ -466,24 +452,6 @@ export class ApplicationSubmissionService {
         message: emailRecipientVerified
           ? "Email application prepared for manual sending."
           : "Email recipient is unverified; review it before manual sending.",
-      };
-    }
-
-    if (source === "automation" && method === "email") {
-      const result = await this.sendPreparedEmail(
-        userId,
-        applicationRecord._id.toString(),
-        "automatic",
-      );
-      return {
-        success: result.status === "submitted",
-        result: result.status === "submitted" ? "submitted" : "prepared",
-        applicationId: applicationRecord._id,
-        company: application.job.company,
-        jobTitle: application.job.title,
-        ...(result.status === "submitted"
-          ? { messageId: result.messageId }
-          : { message: result.message }),
       };
     }
 
@@ -510,7 +478,7 @@ export class ApplicationSubmissionService {
       // Download original resume
       const resume = await ApplicationService.downloadOriginalResume(
         userId,
-        application.resume?.profileId.toString(),
+        application.resume.profileId.toString(),
       );
 
       // Send application email
@@ -528,8 +496,14 @@ export class ApplicationSubmissionService {
       applicationRecord.result = "failed";
       applicationRecord.resultMessage =
         error instanceof Error ? error.message : "Email submission failed";
+      if (reservation) {
+        applicationRecord.dailyLimitReservationDate = null;
+      }
 
       await applicationRecord.save();
+      if (reservation) {
+        await ApplicationQuotaService.releaseDailySlot(userId, reservation);
+      }
 
       throw error;
     }
@@ -538,7 +512,13 @@ export class ApplicationSubmissionService {
       applicationRecord.result = "failed";
       applicationRecord.resultMessage =
         "Email service returned no delivery confirmation.";
+      if (reservation) {
+        applicationRecord.dailyLimitReservationDate = null;
+      }
       await applicationRecord.save();
+      if (reservation) {
+        await ApplicationQuotaService.releaseDailySlot(userId, reservation);
+      }
       throw new Error("Email service returned no delivery confirmation");
     }
 
@@ -573,6 +553,14 @@ export class ApplicationSubmissionService {
     applicationId: string,
     authorizationSource: EmailAuthorizationSource = "manual",
   ) {
+    if (authorizationSource !== "manual") {
+      return {
+        status: "ineligible" as const,
+        message:
+          "Automatic email submission is disabled. Explicit user approval is required.",
+      };
+    }
+
     if (
       !mongoose.Types.ObjectId.isValid(userId) ||
       !mongoose.Types.ObjectId.isValid(applicationId)
@@ -641,13 +629,7 @@ export class ApplicationSubmissionService {
       };
     }
     const today = ApplicationQuotaService.getTodayDateKey();
-    const user =
-      authorizationSource === "automatic"
-        ? await User.findOne({
-            _id: userObjectId,
-            autoSubmitEnabled: true,
-          })
-        : await User.findById(userObjectId);
+    const user = await User.findById(userObjectId);
     if (!user) {
       return {
         status: "ineligible" as const,
@@ -667,27 +649,7 @@ export class ApplicationSubmissionService {
       };
     }
 
-    let policySnapshot: AuthorizationPolicySnapshot | null = null;
-    if (authorizationSource === "automatic") {
-      if (
-        !prepared.match.isQualified ||
-        prepared.match.overallScore < preferences.minMatchScore ||
-        (user.dailyApplicationUsageDate === today &&
-          user.dailyApplicationUsageCount > preferences.dailyApplicationLimit)
-      ) {
-        return {
-          status: "ineligible" as const,
-          message: "Automatic submission policy no longer permits this application.",
-        };
-      }
-
-      policySnapshot = {
-        autoSubmitEnabled: true as const,
-        matchScore: prepared.match.overallScore,
-        minimumMatchScore: preferences.minMatchScore,
-        dailyApplicationLimit: preferences.dailyApplicationLimit,
-      };
-    }
+    const policySnapshot = null;
 
     let reservationDate = application.dailyLimitReservationDate;
     let reservation:
@@ -784,10 +746,24 @@ export class ApplicationSubmissionService {
       };
     } catch (error) {
       if (claimedApplication.result !== "submitted") {
+        const reservationToRelease =
+          reservation ??
+          (claimedApplication.dailyLimitReservationDate === today
+            ? { dateKey: today }
+            : null);
         claimedApplication.result = "failed";
         claimedApplication.resultMessage =
           error instanceof Error ? error.message : "Email submission failed.";
+        if (reservationToRelease) {
+          claimedApplication.dailyLimitReservationDate = null;
+        }
         await claimedApplication.save();
+        if (reservationToRelease) {
+          await ApplicationQuotaService.releaseDailySlot(
+            userId,
+            reservationToRelease,
+          );
+        }
       }
       throw error;
     }

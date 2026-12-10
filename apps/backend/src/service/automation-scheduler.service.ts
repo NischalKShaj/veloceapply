@@ -1,18 +1,35 @@
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import AutomationQueue from "../queue/automation.queue.js";
 
-const DAILY_SCHEDULE = {
-  pattern: "30 4 * * *",
-  tz: "UTC",
-} as const;
+export const DEFAULT_DISCOVERY_INTERVAL_MINUTES = 45;
+export const MIN_DISCOVERY_INTERVAL_MINUTES = 30;
+export const MAX_DISCOVERY_INTERVAL_MINUTES = 1440;
+
+const normalizeIntervalMinutes = (intervalMinutes?: number): number => {
+  if (
+    typeof intervalMinutes !== "number" ||
+    !Number.isFinite(intervalMinutes)
+  ) {
+    return DEFAULT_DISCOVERY_INTERVAL_MINUTES;
+  }
+
+  return Math.min(
+    MAX_DISCOVERY_INTERVAL_MINUTES,
+    Math.max(MIN_DISCOVERY_INTERVAL_MINUTES, Math.round(intervalMinutes)),
+  );
+};
 
 const schedulerIdForUser = (userId: string) => `automation-daily-${userId}`;
 
 class AutomationSchedulerService {
-  async scheduleDailyRun(userId: string) {
+  async scheduleDiscoveryRun(
+    userId: string,
+    intervalMinutes: number = DEFAULT_DISCOVERY_INTERVAL_MINUTES,
+  ) {
+    const normalizedMinutes = normalizeIntervalMinutes(intervalMinutes);
     return AutomationQueue.upsertJobScheduler(
       schedulerIdForUser(userId),
-      DAILY_SCHEDULE,
+      { every: normalizedMinutes * 60_000 },
       {
         name: "run-automation",
         data: { userId },
@@ -29,8 +46,21 @@ class AutomationSchedulerService {
     );
   }
 
+  async scheduleDailyRun(userId: string, intervalMinutes?: number) {
+    return this.scheduleDiscoveryRun(userId, intervalMinutes);
+  }
+
   async removeDailyRun(userId: string) {
     return AutomationQueue.removeJobScheduler(schedulerIdForUser(userId));
+  }
+
+  async getNextRunAt(userId: string): Promise<Date | null> {
+    const scheduler = await AutomationQueue.getJobScheduler(
+      schedulerIdForUser(userId),
+    );
+    return typeof scheduler?.next === "number"
+      ? new Date(scheduler.next)
+      : null;
   }
 
   async scheduleActiveUsers() {
@@ -41,7 +71,10 @@ class AutomationSchedulerService {
     });
 
     for (const preferences of activePreferences) {
-      await this.scheduleDailyRun(preferences.userId.toString());
+      await this.scheduleDiscoveryRun(
+        preferences.userId.toString(),
+        preferences.discoveryIntervalMinutes,
+      );
     }
   }
 

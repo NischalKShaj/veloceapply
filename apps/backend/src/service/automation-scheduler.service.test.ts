@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   setGlobalConcurrency: vi.fn(),
   upsertJobScheduler: vi.fn(),
   removeJobScheduler: vi.fn(),
+  getJobScheduler: vi.fn(),
   closeQueue: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock("../queue/automation.queue.js", () => ({
     setGlobalConcurrency: mocks.setGlobalConcurrency,
     upsertJobScheduler: mocks.upsertJobScheduler,
     removeJobScheduler: mocks.removeJobScheduler,
+    getJobScheduler: mocks.getJobScheduler,
     close: mocks.closeQueue,
   },
 }));
@@ -33,15 +35,16 @@ describe("AutomationSchedulerService", () => {
     mocks.setGlobalConcurrency.mockResolvedValue(undefined);
     mocks.upsertJobScheduler.mockResolvedValue({});
     mocks.removeJobScheduler.mockResolvedValue(true);
+    mocks.getJobScheduler.mockResolvedValue(undefined);
     mocks.closeQueue.mockResolvedValue(undefined);
   });
 
-  it("schedules a daily run at 10:00 IST", async () => {
-    await AutomationSchedulerService.scheduleDailyRun(USER_ID);
+  it("schedules continuous discovery every 45 minutes by default", async () => {
+    await AutomationSchedulerService.scheduleDiscoveryRun(USER_ID);
 
     expect(mocks.upsertJobScheduler).toHaveBeenCalledWith(
       `automation-daily-${USER_ID}`,
-      { pattern: "30 4 * * *", tz: "UTC" },
+      { every: 45 * 60_000 },
       {
         name: "run-automation",
         data: { userId: USER_ID },
@@ -58,7 +61,23 @@ describe("AutomationSchedulerService", () => {
     );
   });
 
-  it("removes the daily scheduler when automation is paused", async () => {
+  it("clamps discovery interval between 30 and 1440 minutes", async () => {
+    await AutomationSchedulerService.scheduleDiscoveryRun(USER_ID, 10);
+    expect(mocks.upsertJobScheduler).toHaveBeenLastCalledWith(
+      `automation-daily-${USER_ID}`,
+      { every: 30 * 60_000 },
+      expect.any(Object),
+    );
+
+    await AutomationSchedulerService.scheduleDiscoveryRun(USER_ID, 2000);
+    expect(mocks.upsertJobScheduler).toHaveBeenLastCalledWith(
+      `automation-daily-${USER_ID}`,
+      { every: 1440 * 60_000 },
+      expect.any(Object),
+    );
+  });
+
+  it("removes the scheduler when automation is paused", async () => {
     await AutomationSchedulerService.removeDailyRun(USER_ID);
 
     expect(mocks.removeJobScheduler).toHaveBeenCalledWith(
@@ -66,10 +85,18 @@ describe("AutomationSchedulerService", () => {
     );
   });
 
-  it("restores schedules for active users when the worker starts", async () => {
+  it("returns the next scheduled discovery timestamp when active", async () => {
+    const nextMs = Date.now() + 30 * 60_000;
+    mocks.getJobScheduler.mockResolvedValueOnce({ next: nextMs });
+
+    const nextRun = await AutomationSchedulerService.getNextRunAt(USER_ID);
+    expect(nextRun?.getTime()).toBe(nextMs);
+  });
+
+  it("restores schedules with saved intervals for active users on worker startup", async () => {
     mocks.findActivePreferences.mockResolvedValue([
-      { userId: { toString: () => USER_ID } },
-      { userId: { toString: () => "another-user" } },
+      { userId: { toString: () => USER_ID }, discoveryIntervalMinutes: 30 },
+      { userId: { toString: () => "another-user" }, discoveryIntervalMinutes: 60 },
     ]);
 
     await AutomationSchedulerService.scheduleActiveUsers();
@@ -82,13 +109,13 @@ describe("AutomationSchedulerService", () => {
     expect(mocks.upsertJobScheduler).toHaveBeenNthCalledWith(
       1,
       `automation-daily-${USER_ID}`,
-      expect.any(Object),
+      { every: 30 * 60_000 },
       expect.any(Object),
     );
     expect(mocks.upsertJobScheduler).toHaveBeenNthCalledWith(
       2,
       "automation-daily-another-user",
-      expect.any(Object),
+      { every: 60 * 60_000 },
       expect.any(Object),
     );
   });

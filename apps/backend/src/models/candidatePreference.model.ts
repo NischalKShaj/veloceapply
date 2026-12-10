@@ -16,6 +16,7 @@ export interface CandidatePreferences {
 
   minMatchScore: number;
   dailyApplicationLimit: number;
+  discoveryIntervalMinutes?: number;
   isActive: boolean;
 }
 
@@ -84,6 +85,13 @@ const candidatePreferencesSchema = new Schema<CandidatePreferencesDocument>(
       min: 1,
       max: 50,
       default: 5,
+    },
+
+    discoveryIntervalMinutes: {
+      type: Number,
+      min: 30,
+      max: 1440,
+      default: 45,
     },
 
     isActive: {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   applicationCreate: vi.fn(),
   applicationFindOneAndUpdate: vi.fn(),
   applicationCountDocuments: vi.fn(),
+  applicationDeleteOne: vi.fn(),
   prepareApplication: vi.fn(),
   downloadOriginalResume: vi.fn(),
   sendApplicationEmail: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("../models/application.model.js", () => ({
     create: mocks.applicationCreate,
     findOneAndUpdate: mocks.applicationFindOneAndUpdate,
     countDocuments: mocks.applicationCountDocuments,
+    deleteOne: mocks.applicationDeleteOne,
   },
 }));
 
@@ -108,6 +110,7 @@ describe("ApplicationSubmissionService", () => {
     });
     mocks.applicationFindOneAndUpdate.mockResolvedValue(null);
     mocks.applicationCountDocuments.mockResolvedValue(0);
+    mocks.applicationDeleteOne.mockResolvedValue({ deletedCount: 1 });
     mocks.prepareApplication.mockResolvedValue({
       job: {
         id: JOB_ID,
@@ -198,7 +201,11 @@ describe("ApplicationSubmissionService", () => {
         externalId: "job-1",
       },
       match: { id: MATCH_ID },
-      resume: { profileId: PROFILE_ID },
+      resume: {
+        profileId: PROFILE_ID,
+        mimeType: "application/pdf",
+        sha256: "resume-digest",
+      },
       applicant: { name: "Candidate", email: "candidate@example.com" },
     });
 
@@ -457,68 +464,42 @@ describe("ApplicationSubmissionService", () => {
     expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
   });
 
-  it("automatically authorizes an eligible email application and snapshots the policy", async () => {
-    const preparedRecord = {
-      _id: new mongoose.Types.ObjectId(APPLICATION_ID),
-      userId: new mongoose.Types.ObjectId(USER_ID),
-      jobId: new mongoose.Types.ObjectId(JOB_ID),
-      matchId: new mongoose.Types.ObjectId(MATCH_ID),
-      resumeProfileId: new mongoose.Types.ObjectId(PROFILE_ID),
-      method: "email",
-      result: "prepared",
-      dailyLimitReservationDate: "2026-12-02",
-      jobSnapshot: {
-        title: "Backend Developer",
-        company: "Example Corp",
-        applicationEmail: "careers@example.com",
-        applicationEmailVerified: true,
-      },
-    };
-    const claimedRecord = {
-      ...preparedRecord,
-      result: "in_progress",
-      save: vi.fn().mockResolvedValue(undefined),
-    };
-    mocks.applicationFindOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(preparedRecord);
-    mocks.applicationFindOneAndUpdate.mockResolvedValueOnce(claimedRecord);
+  it("never sends an email automatically during automation even when autoSubmitEnabled is true and recipient is verified", async () => {
     mocks.userFindById.mockResolvedValueOnce({ autoSubmitEnabled: true });
-    mocks.userFindOne.mockResolvedValueOnce({
-      autoSubmitEnabled: true,
-      dailyApplicationUsageDate: "2026-12-02",
-      dailyApplicationUsageCount: 1,
-    });
 
     await expect(
       ApplicationSubmissionService.submitApplication(USER_ID, MATCH_ID, {
         source: "automation",
       }),
     ).resolves.toMatchObject({
-      result: "submitted",
-      messageId: "mail-123",
+      result: "prepared",
+      message: "Email application prepared for manual sending.",
     });
 
-    expect(mocks.applicationFindOneAndUpdate).toHaveBeenCalledWith(
+    expect(mocks.applicationCreate).toHaveBeenCalledWith(
       expect.objectContaining({
+        method: "email",
         result: "prepared",
-        authorizationSource: null,
+        dailyLimitReservationDate: "2026-12-02",
       }),
-      {
-        $set: expect.objectContaining({
-          result: "in_progress",
-          authorizationSource: "automatic",
-          authorizationPolicySnapshot: {
-            autoSubmitEnabled: true,
-            matchScore: 90,
-            minimumMatchScore: 75,
-            dailyApplicationLimit: 5,
-          },
-        }),
-      },
-      { returnDocument: "after" },
     );
-    expect(mocks.sendApplicationEmail).toHaveBeenCalledOnce();
+    expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects automatic authorization calls on sendPreparedEmail", async () => {
+    await expect(
+      ApplicationSubmissionService.sendPreparedEmail(
+        USER_ID,
+        APPLICATION_ID,
+        "automatic",
+      ),
+    ).resolves.toMatchObject({
+      status: "ineligible",
+      message: expect.stringContaining("Explicit user approval is required"),
+    });
+
+    expect(mocks.applicationFindOne).not.toHaveBeenCalled();
+    expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
   });
 
   it("sends a prepared email only after an authenticated manual authorization claim", async () => {
@@ -712,7 +693,7 @@ describe("ApplicationSubmissionService", () => {
     expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
   });
 
-  it("marks a delivery error failed without resending", async () => {
+  it("releases the reserved daily quota slot when email delivery fails before acceptance", async () => {
     mocks.sendApplicationEmail.mockRejectedValueOnce(new Error("SMTP failed"));
 
     await expect(
@@ -720,11 +701,95 @@ describe("ApplicationSubmissionService", () => {
     ).rejects.toThrow("SMTP failed");
 
     expect(createdRecord?.result).toBe("failed");
+    expect(createdRecord?.dailyLimitReservationDate).toBeNull();
     expect(createdRecord?.save).toHaveBeenCalledOnce();
+    expect(mocks.releaseDailySlot).toHaveBeenCalledWith(USER_ID, {
+      dateKey: "2026-12-02",
+    });
     expect(mocks.sendApplicationEmail).toHaveBeenCalledOnce();
   });
 
-  it("records a failed attempt when its resume is missing", async () => {
+  it("rolls back the unqueued application and releases quota if portal queueing fails", async () => {
+    mocks.prepareApplication.mockResolvedValueOnce({
+      job: {
+        id: JOB_ID,
+        title: "Backend Developer",
+        company: "Example Corp",
+        description: "Backend role",
+        applicationUrl: "https://boards.greenhouse.io/example/jobs/1",
+        applicationEmail: null,
+        source: "jobvetta",
+        externalId: "job-1",
+      },
+      match: { id: MATCH_ID, isQualified: true, overallScore: 90 },
+      resume: {
+        profileId: PROFILE_ID,
+        mimeType: "application/pdf",
+        sha256: "resume-digest",
+      },
+      applicant: { name: "Candidate", email: "candidate@example.com" },
+    });
+    mocks.enqueuePreparedApplication.mockRejectedValueOnce(
+      new Error("Redis unavailable"),
+    );
+
+    await expect(
+      ApplicationSubmissionService.submitApplication(USER_ID, MATCH_ID, {
+        source: "automation",
+      }),
+    ).rejects.toThrow("Redis unavailable");
+
+    expect(mocks.applicationDeleteOne).toHaveBeenCalledWith({
+      _id: APPLICATION_ID,
+    });
+    expect(mocks.releaseDailySlot).toHaveBeenCalledWith(USER_ID, {
+      dateKey: "2026-12-02",
+    });
+  });
+
+  it("releases a newly reserved daily quota slot if sendPreparedEmail fails before SMTP acceptance", async () => {
+    const preparedRecord = {
+      _id: new mongoose.Types.ObjectId(APPLICATION_ID),
+      userId: new mongoose.Types.ObjectId(USER_ID),
+      jobId: new mongoose.Types.ObjectId(JOB_ID),
+      matchId: new mongoose.Types.ObjectId(MATCH_ID),
+      resumeProfileId: new mongoose.Types.ObjectId(PROFILE_ID),
+      method: "email",
+      result: "prepared",
+      dailyLimitReservationDate: "2026-12-01",
+      jobSnapshot: {
+        title: "Backend Developer",
+        company: "Example Corp",
+        applicationEmail: "careers@example.com",
+        applicationEmailVerified: true,
+      },
+    };
+    const claimedRecord = {
+      ...preparedRecord,
+      result: "in_progress",
+      dailyLimitReservationDate: "2026-12-02",
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    mocks.applicationFindOne.mockResolvedValueOnce(preparedRecord);
+    mocks.applicationFindOneAndUpdate.mockResolvedValueOnce(claimedRecord);
+    mocks.sendApplicationEmail.mockRejectedValueOnce(new Error("SMTP down"));
+
+    await expect(
+      ApplicationSubmissionService.sendPreparedEmail(
+        USER_ID,
+        APPLICATION_ID,
+        "manual",
+      ),
+    ).rejects.toThrow("SMTP down");
+
+    expect(claimedRecord.result).toBe("failed");
+    expect(claimedRecord.dailyLimitReservationDate).toBeNull();
+    expect(mocks.releaseDailySlot).toHaveBeenCalledWith(USER_ID, {
+      dateKey: "2026-12-02",
+    });
+  });
+
+  it("refuses to prepare an application or reserve quota when a valid original PDF resume is missing", async () => {
     mocks.prepareApplication.mockResolvedValueOnce({
       job: {
         id: JOB_ID,
@@ -736,30 +801,51 @@ describe("ApplicationSubmissionService", () => {
         source: "jobvetta",
         externalId: "job-1",
       },
-      match: { id: MATCH_ID },
+      match: { id: MATCH_ID, isQualified: true, overallScore: 90 },
       resume: null,
       applicant: null,
     });
 
     await expect(
-      ApplicationSubmissionService.submitApplication(USER_ID, MATCH_ID),
-    ).rejects.toThrow("no resume is available");
-
-    expect(mocks.prepareApplication).toHaveBeenCalledWith(
-      USER_ID,
-      MATCH_ID,
-      { allowMissingResume: true },
-    );
-    expect(mocks.applicationCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resumeProfileId: null,
-        result: "failed",
+      ApplicationSubmissionService.submitApplication(USER_ID, MATCH_ID, {
+        source: "automation",
       }),
-    );
-    expect(createdRecord?.resultMessage).toContain(
-      "no resume is available",
-    );
+    ).rejects.toThrow("valid original PDF resume is required");
+
+    expect(mocks.prepareApplication).toHaveBeenCalledWith(USER_ID, MATCH_ID);
+    expect(mocks.reserveDailySlot).not.toHaveBeenCalled();
+    expect(mocks.applicationCreate).not.toHaveBeenCalled();
     expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-PDF resumes before preparing an application", async () => {
+    mocks.prepareApplication.mockResolvedValueOnce({
+      job: {
+        id: JOB_ID,
+        title: "Backend Developer",
+        company: "Example Corp",
+        description: "Backend role",
+        applicationUrl: "https://careers.example.com/backend",
+        applicationEmail: "careers@example.com",
+        source: "jobvetta",
+        externalId: "job-1",
+      },
+      match: { id: MATCH_ID, isQualified: true, overallScore: 90 },
+      resume: {
+        profileId: PROFILE_ID,
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sha256: "resume-digest",
+      },
+      applicant: { name: "Candidate", email: "candidate@example.com" },
+    });
+
+    await expect(
+      ApplicationSubmissionService.submitApplication(USER_ID, MATCH_ID),
+    ).rejects.toThrow("valid original PDF resume is required");
+
+    expect(mocks.reserveDailySlot).not.toHaveBeenCalled();
+    expect(mocks.applicationCreate).not.toHaveBeenCalled();
   });
 
   it("does not mark an accepted email failed when status persistence fails", async () => {

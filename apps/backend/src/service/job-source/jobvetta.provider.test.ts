@@ -2,6 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UnrecoverableError } from "bullmq";
 
+const jobModelMocks = vi.hoisted(() => ({
+  find: vi.fn(),
+}));
+
+vi.mock("../../models/job.model.js", () => ({
+  default: {
+    find: jobModelMocks.find,
+  },
+}));
+
 vi.mock("./jobvetta-quota.service.js", () => ({
   default: {
     consumeRequest: vi.fn().mockResolvedValue(1),
@@ -60,6 +70,10 @@ describe("JobvettaProvider", () => {
     vi.mocked(JobvettaQuotaService.getRemainingRequests)
       .mockReset()
       .mockResolvedValue(5);
+
+    jobModelMocks.find.mockReset().mockReturnValue({
+      select: vi.fn().mockResolvedValue([]),
+    });
 
     fetchMock = vi.fn<typeof fetch>();
 
@@ -354,6 +368,50 @@ describe("JobvettaProvider", () => {
       expect(result).toHaveLength(4);
       expect(fetchMock).toHaveBeenCalledTimes(5);
       expect(JobvettaQuotaService.consumeRequest).toHaveBeenCalledTimes(5);
+    });
+
+    it("skips detail fetches for jobs already persisted in MongoDB", async () => {
+      fetchMock.mockResolvedValueOnce(
+        createResponse(200, {
+          total: 2,
+          jobs: [
+            {
+              job_id: "job-existing",
+              title: "Backend Developer",
+              company: "Test Company",
+              location: "Bengaluru",
+              url: "https://example.com/job-existing",
+            },
+            {
+              job_id: "job-new",
+              title: "Node.js Developer",
+              company: "New Company",
+              location: "Bengaluru",
+              url: "https://example.com/job-new",
+            },
+          ],
+        }),
+      );
+      fetchMock.mockResolvedValueOnce(
+        createResponse(200, {
+          job_id: "job-new",
+          title: "Node.js Developer",
+          company: "New Company",
+          location: "Bengaluru",
+          description: "Node.js role",
+          url: "https://example.com/job-new",
+        }),
+      );
+      jobModelMocks.find.mockReturnValueOnce({
+        select: vi.fn().mockResolvedValue([{ externalId: "job-existing" }]),
+      });
+
+      const result = await JobvettaProvider.searchJobs(criteria);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].externalId).toBe("job-new");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JobvettaQuotaService.consumeRequest).toHaveBeenCalledTimes(2);
     });
   });
 });

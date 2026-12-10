@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findOne: vi.fn(),
   findOneAndUpdate: vi.fn(),
+  updateMany: vi.fn(),
   applicationUpdateMany: vi.fn(),
 }));
 
@@ -10,6 +11,7 @@ vi.mock("../models/job.model.js", () => ({
   default: {
     findOne: mocks.findOne,
     findOneAndUpdate: mocks.findOneAndUpdate,
+    updateMany: mocks.updateMany,
   },
 }));
 
@@ -19,7 +21,7 @@ vi.mock("../models/application.model.js", () => ({
   },
 }));
 
-import JobIngestionService from "./job.service.js";
+import JobIngestionService, { normalizeApplicationUrl } from "./job.service.js";
 
 const JOB_ID = "6b0408afc847f51faec9a012";
 const newApplicationUrl = "https://careers.example.com/jobs/job-123";
@@ -54,6 +56,7 @@ describe("JobIngestionService", () => {
       }),
     });
     mocks.findOneAndUpdate.mockResolvedValue({});
+    mocks.updateMany.mockResolvedValue({ modifiedCount: 2 });
     mocks.applicationUpdateMany.mockResolvedValue({ modifiedCount: 1 });
   });
 
@@ -155,6 +158,60 @@ describe("JobIngestionService", () => {
         }),
       }),
       expect.any(Object),
+    );
+  });
+
+  it("normalizes tracking parameters and deduplicates cross-source jobs by canonicalUrl", async () => {
+    expect(
+      normalizeApplicationUrl(
+        "https://boards.greenhouse.io/acme/jobs/123/?utm_source=jobvetta&gh_src=abc#apply",
+      ),
+    ).toBe("https://boards.greenhouse.io/acme/jobs/123");
+
+    mocks.findOne
+      .mockReturnValueOnce({
+        select: vi.fn().mockResolvedValue(null),
+      })
+      .mockReturnValueOnce({
+        select: vi.fn().mockResolvedValue({
+          _id: JOB_ID,
+          source: "greenhouse",
+          externalId: "acme:123",
+          verifiedApplicationEmail: null,
+        }),
+      });
+
+    const result = await JobIngestionService.saveJobs([
+      {
+        ...job,
+        source: "jobvetta",
+        externalId: "jv-999",
+        applicationUrl:
+          "https://boards.greenhouse.io/acme/jobs/123/?utm_source=jobvetta",
+      },
+    ]);
+
+    expect(result.updated).toBe(1);
+    expect(result.inserted).toBe(0);
+    expect(mocks.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: JOB_ID },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          source: "greenhouse",
+          externalId: "acme:123",
+          canonicalUrl: "https://boards.greenhouse.io/acme/jobs/123",
+        }),
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it("deactivates stale jobs older than maxAgeDays", async () => {
+    const expired = await JobIngestionService.expireStaleJobs(30);
+    expect(expired).toBe(2);
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ isActive: true }),
+      { $set: { isActive: false } },
     );
   });
 });

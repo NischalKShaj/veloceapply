@@ -1,24 +1,145 @@
-// file to create the service for discovering the job
-
-// importing the required modules
 import JobvettaProvider from "./job-source/jobvetta.provider.js";
+import RemotiveProvider from "./job-source/remotive.provider.js";
+import AdzunaProvider from "./job-source/adzuna.provider.js";
+import {
+  ashbyBoardProvider,
+  greenhouseBoardProvider,
+  leverBoardProvider,
+} from "./job-source/ats-boards.provider.js";
 import JobIngestionService from "./job.service.js";
 
-import type { JobSearchCriteria } from "../types/job.interface.js";
+import type { DiscoverySourceSummary } from "../models/discovery-run.model.js";
+import type { IJobSource, JobSearchCriteria } from "../types/job.interface.js";
 
-class JobDiscoveryService {
+interface DiscoverySourceEntry {
+  provider: IJobSource;
+  isEnabled: (criteria: JobSearchCriteria) => boolean;
+}
+
+export class JobDiscoveryService {
+  constructor(
+    private readonly entries: DiscoverySourceEntry[] = [
+      {
+        provider: JobvettaProvider,
+        isEnabled: () => Boolean(process.env.JOBVETTA_API_KEY),
+      },
+      {
+        provider: AdzunaProvider,
+        isEnabled: () => AdzunaProvider.isConfigured(),
+      },
+      {
+        provider: RemotiveProvider,
+        isEnabled: (criteria) => RemotiveProvider.isApplicable(criteria),
+      },
+      {
+        provider: greenhouseBoardProvider,
+        isEnabled: () => greenhouseBoardProvider.getSlugs().length > 0,
+      },
+      {
+        provider: leverBoardProvider,
+        isEnabled: () => leverBoardProvider.getSlugs().length > 0,
+      },
+      {
+        provider: ashbyBoardProvider,
+        isEnabled: () => ashbyBoardProvider.getSlugs().length > 0,
+      },
+    ],
+  ) {}
+
   async discoverJobs(criteria: JobSearchCriteria) {
-    // 1. Fetch jobs from Jobvetta
-    const jobs = await JobvettaProvider.searchJobs(criteria);
+    const sources: DiscoverySourceSummary[] = [];
+    const activeEntries: DiscoverySourceEntry[] = [];
 
-    // 2. Save retrieved jobs into MongoDB
-    const ingestionResult = await JobIngestionService.saveJobs(jobs);
+    for (const entry of this.entries) {
+      if (entry.isEnabled(criteria)) {
+        activeEntries.push(entry);
+      } else {
+        sources.push({
+          name: entry.provider.name,
+          status: "skipped",
+          found: 0,
+          inserted: 0,
+          updated: 0,
+          error: null,
+        });
+      }
+    }
 
-    // 3. Return discovery summary
+    const totalIngestion = {
+      totalReceived: 0,
+      inserted: 0,
+      updated: 0,
+      failed: 0,
+    };
+
+    if (activeEntries.length === 0) {
+      return {
+        provider: "none",
+        jobsFound: 0,
+        ingestion: totalIngestion,
+        sources,
+      };
+    }
+
+    const settled = await Promise.allSettled(
+      activeEntries.map(async ({ provider }) => {
+        const jobs = await provider.searchJobs(criteria);
+        const ingestion = await JobIngestionService.saveJobs(jobs);
+        return { name: provider.name, jobsFound: jobs.length, ingestion };
+      }),
+    );
+
+    const succeededProviders: string[] = [];
+    const errors: unknown[] = [];
+
+    for (let index = 0; index < settled.length; index++) {
+      const result = settled[index];
+      const providerName = activeEntries[index].provider.name;
+
+      if (result.status === "fulfilled") {
+        const { jobsFound, ingestion } = result.value;
+        succeededProviders.push(providerName);
+        totalIngestion.totalReceived += ingestion.totalReceived;
+        totalIngestion.inserted += ingestion.inserted;
+        totalIngestion.updated += ingestion.updated;
+        totalIngestion.failed += ingestion.failed;
+
+        sources.push({
+          name: providerName,
+          status: "succeeded",
+          found: jobsFound,
+          inserted: ingestion.inserted,
+          updated: ingestion.updated,
+          error: null,
+        });
+      } else {
+        const message =
+          result.reason instanceof Error
+            ? result.reason.message
+            : "Discovery failed";
+        errors.push(result.reason);
+        console.error(`[JobDiscoveryService] ${providerName} failed:`, message);
+
+        sources.push({
+          name: providerName,
+          status: "failed",
+          found: 0,
+          inserted: 0,
+          updated: 0,
+          error: message,
+        });
+      }
+    }
+
+    if (succeededProviders.length === 0 && errors.length > 0) {
+      throw errors[0];
+    }
+
     return {
-      provider: JobvettaProvider.name,
-      jobsFound: jobs.length,
-      ingestion: ingestionResult,
+      provider: succeededProviders.join(","),
+      jobsFound: totalIngestion.totalReceived,
+      ingestion: totalIngestion,
+      sources,
     };
   }
 }

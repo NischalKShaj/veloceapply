@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   countDocuments: vi.fn(),
+  findById: vi.fn(),
   findOneAndUpdate: vi.fn(),
   updateOne: vi.fn(),
 }));
@@ -11,6 +12,7 @@ vi.mock("../models/application.model.js", () => ({
 }));
 vi.mock("../models/user.model.js", () => ({
   User: {
+    findById: mocks.findById,
     findOneAndUpdate: mocks.findOneAndUpdate,
     updateOne: mocks.updateOne,
   },
@@ -34,6 +36,7 @@ describe("ApplicationQuotaService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.countDocuments.mockResolvedValue(0);
+    mocks.findById.mockResolvedValue(null);
     mocks.findOneAndUpdate.mockResolvedValue({});
   });
 
@@ -130,6 +133,29 @@ describe("ApplicationQuotaService", () => {
         dailyApplicationUsageCount: { $gt: 0 },
       }),
       { $inc: { dailyApplicationUsageCount: -1 } },
+    );
+  });
+
+  it("excludes failed applications when counting existing daily usage", async () => {
+    await ApplicationQuotaService.reserveDailySlot(USER_ID, 5);
+
+    expect(mocks.countDocuments).toHaveBeenCalledWith(
+      expect.objectContaining({
+        result: { $ne: "failed" },
+      }),
+    );
+  });
+
+  it("reconciles carried-over user usage with applications created today", async () => {
+    const today = ApplicationQuotaService.getTodayDateKey();
+    mocks.countDocuments.mockResolvedValueOnce(1);
+    mocks.findById.mockResolvedValueOnce({
+      dailyApplicationUsageDate: today,
+      dailyApplicationUsageCount: 3,
+    });
+
+    await expect(ApplicationQuotaService.getUsageToday(USER_ID)).resolves.toBe(
+      3,
     );
   });
 });

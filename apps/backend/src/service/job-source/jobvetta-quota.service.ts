@@ -6,7 +6,8 @@ import { UnrecoverableError } from "bullmq";
 
 import RedisConfig from "../../config/redis.config.js";
 
-const MAX_DAILY_REQUEST_LIMIT = 8;
+const DEFAULT_DAILY_REQUEST_LIMIT = 8;
+const MAX_DAILY_REQUEST_LIMIT = 50;
 
 class JobvettaQuotaService {
   private readonly redis = new Redis(RedisConfig);
@@ -15,7 +16,7 @@ class JobvettaQuotaService {
 
   private getDailyLimit() {
     const configuredLimit = process.env.JOBVETTA_DAILY_REQUEST_LIMIT;
-    if (configuredLimit === undefined) return MAX_DAILY_REQUEST_LIMIT;
+    if (configuredLimit === undefined) return DEFAULT_DAILY_REQUEST_LIMIT;
 
     const parsedLimit = Number(configuredLimit);
     if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1) {
