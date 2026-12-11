@@ -2,23 +2,13 @@
 
 // importing the required modules
 import mongoose, { Document, Schema } from "mongoose";
+import type {
+  ApplicationMethod,
+  ApplicationResult,
+  BrowserExecutionStatus,
+} from "shared-types";
 
-export type ApplicationMethod = "direct" | "email" | "external_portal";
-
-export type ApplicationResult =
-  | "in_progress"
-  | "submitted"
-  | "prepared"
-  | "failed";
-
-export type BrowserExecutionStatus =
-  | "not_queued"
-  | "queued"
-  | "running"
-  | "awaiting_authorization"
-  | "manual_review"
-  | "submitted"
-  | "failed";
+export type { ApplicationMethod, ApplicationResult, BrowserExecutionStatus };
 
 export type AuthorizationSource = "manual" | "automatic";
 
@@ -129,7 +119,7 @@ const applicationSchema = new Schema<ApplicationDocument>(
 
     result: {
       type: String,
-      enum: ["in_progress", "submitted", "prepared", "failed"],
+      enum: ["in_progress", "submitted", "prepared", "rejected", "failed"],
       required: true,
     },
 

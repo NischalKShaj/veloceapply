@@ -929,4 +929,67 @@ describe("ApplicationSubmissionService", () => {
 
     expect(mocks.applicationFindOneAndUpdate).not.toHaveBeenCalled();
   });
+
+  it("prepares a manual application with prepareOnly without sending email automatically", async () => {
+    mocks.prepareApplication.mockResolvedValueOnce({
+      job: {
+        id: JOB_ID,
+        title: "Backend Developer",
+        company: "Example Corp",
+        description: "Backend role",
+        applicationUrl: "https://careers.example.com/backend",
+        applicationEmail: "careers@example.com",
+        applicationEmailVerified: true,
+        source: "adzuna",
+        externalId: "ext-1",
+        location: ["Bengaluru"],
+      },
+      match: {
+        id: MATCH_ID,
+        overallScore: 68,
+        isQualified: false,
+      },
+      resume: {
+        profileId: PROFILE_ID,
+        fileName: "resume.pdf",
+        mimeType: "application/pdf",
+        fileSize: 1024,
+        sha256: "abc123",
+      },
+      applicant: {
+        name: "Candidate",
+        email: "candidate@example.com",
+      },
+    });
+    mocks.applicationFindOne.mockResolvedValueOnce(null);
+    mocks.preferencesFindOne.mockResolvedValueOnce({
+      dailyApplicationLimit: 5,
+      minMatchScore: 75,
+    });
+    mocks.reserveDailySlot.mockResolvedValueOnce({ dateKey: "2026-12-11" });
+    mocks.applicationCreate.mockResolvedValueOnce({
+      _id: APPLICATION_ID,
+      result: "prepared",
+    });
+
+    const result = await ApplicationSubmissionService.submitApplication(
+      USER_ID,
+      MATCH_ID,
+      {
+        source: "manual",
+        allowUnqualified: true,
+        prepareOnly: true,
+      },
+    );
+
+    expect(mocks.prepareApplication).toHaveBeenCalledWith(USER_ID, MATCH_ID, {
+      allowUnqualified: true,
+    });
+    expect(mocks.sendApplicationEmail).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      success: true,
+      result: "prepared",
+      applicationId: APPLICATION_ID,
+    });
+  });
 });

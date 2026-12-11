@@ -42,7 +42,7 @@ class ApplicationQuotaService {
     const existingApplications = await ApplicationModel.countDocuments({
       userId: userObjectId,
       createdAt: { $gte: start },
-      result: { $ne: "failed" },
+      result: { $nin: ["failed", "rejected"] },
       ...(excludeApplicationId
         ? { _id: { $ne: new mongoose.Types.ObjectId(excludeApplicationId) } }
         : {}),
@@ -102,7 +102,7 @@ class ApplicationQuotaService {
       ApplicationModel.countDocuments({
         userId: userObjectId,
         createdAt: { $gte: start },
-        result: { $ne: "failed" },
+        result: { $nin: ["failed", "rejected"] },
       }),
       User.findById(userObjectId),
     ]);

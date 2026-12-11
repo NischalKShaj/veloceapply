@@ -234,5 +234,32 @@ describe("JobMatchingService", () => {
     );
 
     expect(result.isQualified).toBe(false);
+    expect(result.classification).toBe("needs_review");
+    expect(result.reasons).toContain(
+      "Limited job details provided (20% criteria coverage)",
+    );
+  });
+
+  it("classifies qualified, needs_review, and not_qualified jobs with grounded reasons", () => {
+    const qualified = JobMatchingService.calculateMatch(
+      createJob(),
+      preferences,
+      resume,
+    );
+    expect(qualified.isQualified).toBe(true);
+    expect(qualified.classification).toBe("qualified");
+    expect(qualified.reasons).toContain("Job title aligns with your target roles");
+    expect(qualified.reasons).toContain("Matches all of your mandatory skills");
+
+    const notQualified = JobMatchingService.calculateMatch(
+      createJob({ title: "iOS Engineer" }),
+      preferences,
+      { skills: ["Swift"] } as ResumeProfile,
+    );
+    expect(notQualified.isQualified).toBe(false);
+    expect(notQualified.classification).toBe("not_qualified");
+    expect(notQualified.reasons).toContain(
+      "Missing your mandatory skills: Node.js, Express.js, MongoDB",
+    );
   });
 });

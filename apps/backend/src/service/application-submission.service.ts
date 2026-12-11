@@ -192,13 +192,18 @@ export class ApplicationSubmissionService {
   async submitApplication(
     userId: string,
     matchId: string,
-    options: { source?: SubmissionSource } = {},
+    options: {
+      source?: SubmissionSource;
+      allowUnqualified?: boolean;
+      prepareOnly?: boolean;
+    } = {},
   ) {
     const source = options.source ?? "manual";
     // Prepare application details (original PDF resume is strictly required)
     const application = await ApplicationService.prepareApplication(
       userId,
       matchId,
+      ...(options.allowUnqualified ? [{ allowUnqualified: true }] : []),
     );
 
     if (
@@ -258,12 +263,15 @@ export class ApplicationSubmissionService {
     }
 
     const manualEmailSubmission =
+      !options.prepareOnly &&
       source === "manual" &&
       method === "email" &&
       emailRecipientVerified;
     let deferEmailSubmission =
       method === "email" &&
-      (source === "automation" || !emailRecipientVerified);
+      (Boolean(options.prepareOnly) ||
+        source === "automation" ||
+        !emailRecipientVerified);
 
     // Create application record before submission
     let applicationRecord: ApplicationDocument;

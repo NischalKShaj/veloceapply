@@ -14,7 +14,7 @@ class ApplicationService {
   async prepareApplication(
     userId: string,
     matchId: string,
-    options: { allowMissingResume?: boolean } = {},
+    options: { allowMissingResume?: boolean; allowUnqualified?: boolean } = {},
   ) {
     // Validate IDs
     if (
@@ -34,8 +34,12 @@ class ApplicationService {
       throw new Error("Job match not found");
     }
 
-    // Verify qualification
-    if (!match.isQualified) {
+    if (match.isRejected) {
+      throw new Error("This job was manually rejected");
+    }
+
+    // Verify qualification unless explicitly prepared manually by the user
+    if (!match.isQualified && !options.allowUnqualified) {
       throw new Error("You are not qualified for this job");
     }
 

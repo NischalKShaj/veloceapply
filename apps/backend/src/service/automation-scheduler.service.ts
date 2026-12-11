@@ -1,7 +1,7 @@
 import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import AutomationQueue from "../queue/automation.queue.js";
 
-export const DEFAULT_DISCOVERY_INTERVAL_MINUTES = 45;
+export const DEFAULT_DISCOVERY_INTERVAL_MINUTES = 240;
 export const MIN_DISCOVERY_INTERVAL_MINUTES = 30;
 export const MAX_DISCOVERY_INTERVAL_MINUTES = 1440;
 

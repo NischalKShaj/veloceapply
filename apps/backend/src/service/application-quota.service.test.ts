@@ -136,12 +136,12 @@ describe("ApplicationQuotaService", () => {
     );
   });
 
-  it("excludes failed applications when counting existing daily usage", async () => {
+  it("excludes failed and rejected applications when counting existing daily usage", async () => {
     await ApplicationQuotaService.reserveDailySlot(USER_ID, 5);
 
     expect(mocks.countDocuments).toHaveBeenCalledWith(
       expect.objectContaining({
-        result: { $ne: "failed" },
+        result: { $nin: ["failed", "rejected"] },
       }),
     );
   });

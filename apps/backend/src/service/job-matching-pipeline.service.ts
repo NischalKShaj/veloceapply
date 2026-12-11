@@ -53,7 +53,7 @@ class JobMatchingPipelineService {
           resumeProfile,
         );
 
-        await UserJobMatchModel.findOneAndUpdate(
+        const updatedMatch = await UserJobMatchModel.findOneAndUpdate(
           {
             userId: new mongoose.Types.ObjectId(userId),
             jobId: job._id,
@@ -70,11 +70,15 @@ class JobMatchingPipelineService {
               matchedJobRequiredSkills: matchResult.matchedJobRequiredSkills,
               matchedPreferredSkills: matchResult.matchedPreferredSkills,
               isQualified: matchResult.isQualified,
+              classification: matchResult.classification,
+              reasons: matchResult.reasons,
             },
             $setOnInsert: {
               userId: new mongoose.Types.ObjectId(userId),
               jobId: job._id,
               matchedAt: new Date(),
+              isRejected: false,
+              rejectedAt: null,
             },
           },
           {
@@ -83,9 +87,12 @@ class JobMatchingPipelineService {
             runValidators: true,
           },
         );
-        processedJobIds.push(job._id.toString());
+        const isManuallyRejected = Boolean(updatedMatch?.isRejected);
+        if (!isManuallyRejected) {
+          processedJobIds.push(job._id.toString());
+        }
 
-        if (matchResult.isQualified) {
+        if (matchResult.isQualified && !isManuallyRejected) {
           qualified++;
         } else {
           rejected++;

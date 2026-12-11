@@ -3,7 +3,10 @@
 // importing the required modules
 import mongoose, { Document, Schema } from "mongoose";
 
-import type { JobMatchBreakdown } from "../types/job-matching.interface.js";
+import type {
+  JobMatchBreakdown,
+  MatchClassification,
+} from "../types/job-matching.interface.js";
 
 export interface UserJobMatch extends Document {
   userId: mongoose.Types.ObjectId;
@@ -18,6 +21,10 @@ export interface UserJobMatch extends Document {
   matchedJobRequiredSkills: string[];
   matchedPreferredSkills: string[];
   isQualified: boolean;
+  classification: MatchClassification;
+  reasons: string[];
+  isRejected: boolean;
+  rejectedAt: Date | null;
 }
 
 const userJobMatchSchema = new Schema<UserJobMatch>(
@@ -84,6 +91,27 @@ const userJobMatchSchema = new Schema<UserJobMatch>(
     isQualified: {
       type: Boolean,
       required: true,
+    },
+
+    classification: {
+      type: String,
+      enum: ["qualified", "needs_review", "not_qualified"],
+      default: "not_qualified",
+    },
+
+    reasons: {
+      type: [String],
+      default: [],
+    },
+
+    isRejected: {
+      type: Boolean,
+      default: false,
+    },
+
+    rejectedAt: {
+      type: Date,
+      default: null,
     },
   },
   { timestamps: true },

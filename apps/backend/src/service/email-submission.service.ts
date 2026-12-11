@@ -18,12 +18,26 @@ interface ApplicationEmailData {
   };
 }
 
-class EmailSubmissionService {
-  async sendApplicationEmail(data: ApplicationEmailData) {
-    if (data.resume.mimeType !== "application/pdf") {
-      throw new Error("Only the original resume PDF can be attached");
-    }
+export interface DiscoverySummaryEmailData {
+  recipientEmail: string;
+  recipientName?: string | null;
+  jobsFound: number;
+  jobsInserted: number;
+  jobsUpdated: number;
+  qualifiedCount: number;
+  applicationsPrepared: number;
+  intervalMinutes: number;
+  sources: {
+    name: string;
+    status: string;
+    found: number;
+    error?: string | null;
+  }[];
+  runAt: Date;
+}
 
+class EmailSubmissionService {
+  private createGmailTransporter() {
     const gmailUser = process.env.GMAIL_USER;
     const gmailPassword = process.env.GMAIL_APP_PASSWORD;
 
@@ -31,16 +45,27 @@ class EmailSubmissionService {
       throw new Error("Gmail credentials are not configured");
     }
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: gmailUser,
-        pass: gmailPassword,
-      },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-      socketTimeout: 30000,
-    });
+    return {
+      gmailUser,
+      transporter: nodemailer.createTransport({
+        service: "gmail",
+        auth: {
+          user: gmailUser,
+          pass: gmailPassword,
+        },
+        connectionTimeout: 15000,
+        greetingTimeout: 15000,
+        socketTimeout: 30000,
+      }),
+    };
+  }
+
+  async sendApplicationEmail(data: ApplicationEmailData) {
+    if (data.resume.mimeType !== "application/pdf") {
+      throw new Error("Only the original resume PDF can be attached");
+    }
+
+    const { gmailUser, transporter } = this.createGmailTransporter();
 
     const result = await transporter.sendMail({
       from: gmailUser,
@@ -75,24 +100,55 @@ ${data.applicantEmail}`,
     };
   }
 
-  async verifyConnection() {
-    const gmailUser = process.env.GMAIL_USER;
-    const gmailPassword = process.env.GMAIL_APP_PASSWORD;
+  async sendDiscoverySummaryEmail(data: DiscoverySummaryEmailData) {
+    const { gmailUser, transporter } = this.createGmailTransporter();
+    const intervalLabel =
+      data.intervalMinutes === 240
+        ? "every 4 hours (240 minutes)"
+        : `every ${data.intervalMinutes} minutes`;
+    const sourceLines =
+      data.sources.length > 0
+        ? data.sources
+            .map(
+              (source) =>
+                `- ${source.name}: ${source.found} found (${source.status}${source.error ? ` - ${source.error}` : ""})`,
+            )
+            .join("\n")
+        : "- No sources executed";
 
-    if (!gmailUser || !gmailPassword) {
-      throw new Error("Gmail credentials are not configured");
-    }
+    const result = await transporter.sendMail({
+      from: gmailUser,
+      to: data.recipientEmail,
+      subject: `VeloceApply Discovery Run: Found ${data.jobsFound} job${data.jobsFound === 1 ? "" : "s"} (${data.qualifiedCount} qualified)`,
+      text: `Hi ${data.recipientName?.trim() || "there"},
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: gmailUser,
-        pass: gmailPassword,
-      },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-      socketTimeout: 30000,
+Your VeloceApply job discovery scheduler has completed a run at ${data.runAt.toISOString()}.
+
+Summary:
+- Total jobs found: ${data.jobsFound}
+- New jobs saved: ${data.jobsInserted}
+- Existing jobs updated: ${data.jobsUpdated}
+- Qualified matches: ${data.qualifiedCount}
+- Applications prepared for approval: ${data.applicationsPrepared}
+- Next scheduled cadence: ${intervalLabel}
+
+Sources:
+${sourceLines}
+
+Any prepared applications are waiting in your VeloceApply dashboard for your manual review and approval before submission.
+
+Best regards,
+VeloceApply`,
     });
+
+    return {
+      success: true,
+      messageId: result.messageId,
+    };
+  }
+
+  async verifyConnection() {
+    const { transporter } = this.createGmailTransporter();
 
     await transporter.verify();
 

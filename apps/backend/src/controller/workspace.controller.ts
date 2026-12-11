@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 
 import type {
   ApplicationListFilters,
+  JobClassificationFilter,
   JobListFilters,
   PageOptions,
 } from "../service/workspace-query.service.js";
@@ -15,6 +16,7 @@ const applicationStatuses: ApplicationResult[] = [
   "in_progress",
   "submitted",
   "prepared",
+  "rejected",
   "failed",
 ];
 
@@ -77,6 +79,26 @@ const parseJobSortBy = (
 ): JobListFilters["sortBy"] | null | undefined => {
   if (value === undefined) return undefined;
   if (value === "latest" || value === "match") return value;
+  return null;
+};
+
+const classifications: JobClassificationFilter[] = [
+  "qualified",
+  "needs_review",
+  "not_qualified",
+  "rejected",
+];
+
+const parseMatchClassification = (
+  value: unknown,
+): JobClassificationFilter | null | undefined => {
+  if (value === undefined) return undefined;
+  if (
+    typeof value === "string" &&
+    classifications.includes(value as JobClassificationFilter)
+  ) {
+    return value as JobClassificationFilter;
+  }
   return null;
 };
 
@@ -155,6 +177,119 @@ class WorkspaceController {
       return res.status(500).json({
         success: false,
         message: "Failed to update application status",
+      });
+    }
+  }
+
+  async rejectApplication(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const applicationId = req.params.applicationId;
+    if (
+      typeof applicationId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application ID",
+      });
+    }
+
+    try {
+      const result = await WorkspaceQueryService.rejectApplication(
+        userId,
+        applicationId,
+      );
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Application not found",
+        });
+      }
+
+      if (result.status === "conflict") {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot reject an application with status ${result.currentStatus}`,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Application marked as rejected",
+        data: {
+          id: result.applicationId,
+          jobId: result.jobId,
+          status: "rejected" as ApplicationResult,
+        },
+      });
+    } catch (error) {
+      console.error("[WorkspaceController] Application rejection failed:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to reject application",
+      });
+    }
+  }
+
+  async restoreApplication(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const applicationId = req.params.applicationId;
+    if (
+      typeof applicationId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(applicationId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid application ID",
+      });
+    }
+
+    try {
+      const result = await WorkspaceQueryService.restoreApplication(
+        userId,
+        applicationId,
+      );
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Application not found",
+        });
+      }
+
+      if (result.status === "conflict") {
+        return res.status(409).json({
+          success: false,
+          message: result.message,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Application restored to awaiting approval",
+        data: {
+          id: result.applicationId,
+          jobId: result.jobId,
+          status: result.applicationStatus,
+        },
+      });
+    } catch (error) {
+      console.error(
+        "[WorkspaceController] Application restore failed:",
+        error,
+      );
+      return res.status(500).json({
+        success: false,
+        message: "Failed to restore application",
       });
     }
   }
@@ -339,6 +474,7 @@ class WorkspaceController {
     const role = parseTextFilter(req.query.role);
     const location = parseTextFilter(req.query.location);
     const status = parseJobStatus(req.query.status);
+    const classification = parseMatchClassification(req.query.classification);
     const minMatchScore = parseMinimumScore(req.query.minMatchScore);
     const sortBy = parseJobSortBy(req.query.sortBy);
 
@@ -347,6 +483,7 @@ class WorkspaceController {
       role === null ||
       location === null ||
       status === null ||
+      classification === null ||
       minMatchScore === null ||
       sortBy === null
     ) {
@@ -362,6 +499,7 @@ class WorkspaceController {
         ...(role ? { role } : {}),
         ...(location ? { location } : {}),
         ...(status ? { status } : {}),
+        ...(classification ? { classification } : {}),
         ...(minMatchScore !== undefined ? { minMatchScore } : {}),
         ...(sortBy ? { sortBy } : {}),
       };
@@ -419,6 +557,168 @@ class WorkspaceController {
       return res.status(500).json({
         success: false,
         message: "Failed to retrieve job details",
+      });
+    }
+  }
+
+  async rejectJob(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const jobId = req.params.jobId;
+    if (
+      typeof jobId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(jobId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid job ID",
+      });
+    }
+
+    try {
+      const result = await WorkspaceQueryService.rejectJob(userId, jobId);
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Job match not found",
+        });
+      }
+
+      if (result.status === "conflict") {
+        return res.status(409).json({
+          success: false,
+          message: `Cannot reject a job with application status ${result.currentStatus}`,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Job marked as rejected",
+        data: {
+          jobId: result.jobId,
+          isRejected: true,
+          rejectedAt: result.rejectedAt,
+        },
+      });
+    } catch (error) {
+      console.error("[WorkspaceController] Job rejection failed:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to reject job",
+      });
+    }
+  }
+
+  async restoreJob(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const jobId = req.params.jobId;
+    if (
+      typeof jobId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(jobId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid job ID",
+      });
+    }
+
+    try {
+      const result = await WorkspaceQueryService.restoreJob(userId, jobId);
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Job match not found",
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Job restored",
+        data: {
+          jobId: result.jobId,
+          isRejected: false,
+          rejectedAt: null,
+        },
+      });
+    } catch (error) {
+      console.error("[WorkspaceController] Job restore failed:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to restore job",
+      });
+    }
+  }
+
+  async prepareJobApplication(req: Request, res: Response) {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: "Unauthorized" });
+    }
+
+    const jobId = req.params.jobId;
+    if (
+      typeof jobId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(jobId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid job ID",
+      });
+    }
+
+    try {
+      const result = await WorkspaceQueryService.prepareJobApplication(
+        userId,
+        jobId,
+      );
+
+      if (result.status === "not_found") {
+        return res.status(404).json({
+          success: false,
+          message: "Job match not found",
+        });
+      }
+
+      if (result.status === "conflict") {
+        return res.status(409).json({
+          success: false,
+          message: result.message,
+          data: result.applicationId
+            ? { applicationId: result.applicationId }
+            : undefined,
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: "Application prepared for manual approval",
+        data: {
+          jobId: result.jobId,
+          applicationId: result.applicationId,
+        },
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to prepare application";
+      const statusCode =
+        message.includes("resume") || message.includes("Daily application limit")
+          ? 400
+          : 500;
+      console.error("[WorkspaceController] Job prepare failed:", error);
+      return res.status(statusCode).json({
+        success: false,
+        message,
       });
     }
   }

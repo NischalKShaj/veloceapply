@@ -15,6 +15,8 @@ import {
   authorizeBrowserSubmission,
   approveDiscoveredEmailRecipient,
   getApplicationDetails,
+  rejectApplication,
+  restoreApplication,
   sendPreparedEmail,
   type ApplicationDetails,
 } from "@/lib/api";
@@ -33,6 +35,8 @@ export default function ApplicationDetailsClient({
   const [authorizing, setAuthorizing] = useState(false);
   const [approvingRecipient, setApprovingRecipient] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   async function handleApproveRecipient() {
     const confirmation = await Swal.fire({
@@ -89,6 +93,63 @@ export default function ApplicationDetailsClient({
       );
     } finally {
       setSendingEmail(false);
+    }
+  }
+
+  async function handleRejectApplication() {
+    if (!application) return;
+    const confirmation = await Swal.fire({
+      title: `Reject ${application.jobTitle}?`,
+      text: `Mark this application for ${application.company} as rejected. It will not be submitted, and future discovery runs will skip this job.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Reject application",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "veloce-swal-popup",
+        title: "veloce-swal-title",
+        htmlContainer: "veloce-swal-copy",
+        actions: "veloce-swal-actions",
+        confirmButton: "button button-primary",
+        cancelButton: "button button-secondary",
+      },
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setRejecting(true);
+    setActionError("");
+    try {
+      await rejectApplication(applicationId);
+      setApplication(await getApplicationDetails(applicationId));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to reject this application.",
+      );
+    } finally {
+      setRejecting(false);
+    }
+  }
+
+  async function handleRestoreApplication() {
+    if (!application) return;
+    setRestoring(true);
+    setActionError("");
+    try {
+      await restoreApplication(applicationId);
+      setApplication(await getApplicationDetails(applicationId));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to restore this application.",
+      );
+    } finally {
+      setRestoring(false);
     }
   }
 
@@ -298,6 +359,18 @@ export default function ApplicationDetailsClient({
             <p>
               Company: <strong>{application.company}</strong>
             </p>
+            {application.officialWebsite && (
+              <p>
+                Official website:{" "}
+                <a
+                  href={application.officialWebsite}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {application.officialWebsite}
+                </a>
+              </p>
+            )}
             {application.applicationEmail ? (
               <>
                 <p>
@@ -396,16 +469,42 @@ export default function ApplicationDetailsClient({
             </p>
           </section>
 
-          {application.applicationUrl && (
-            <a
-              className="button button-primary"
-              href={application.applicationUrl}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Open application link <span aria-hidden="true">↗</span>
-            </a>
-          )}
+          <div className="job-card-actions">
+            {application.applicationUrl && (
+              <a
+                className="button button-primary"
+                href={application.applicationUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Open application link <span aria-hidden="true">↗</span>
+              </a>
+            )}
+            {(application.status === "prepared" ||
+              application.status === "failed") &&
+              !["queued", "running", "submitted"].includes(
+                application.browserExecutionStatus,
+              ) && (
+                <button
+                  className="button button-danger"
+                  disabled={rejecting}
+                  onClick={() => void handleRejectApplication()}
+                  type="button"
+                >
+                  {rejecting ? "Rejecting…" : "Reject application"}
+                </button>
+              )}
+            {application.status === "rejected" && (
+              <button
+                className="button button-secondary"
+                disabled={restoring}
+                onClick={() => void handleRestoreApplication()}
+                type="button"
+              >
+                {restoring ? "Restoring…" : "Restore application"}
+              </button>
+            )}
+          </div>
         </article>
       )}
     </>

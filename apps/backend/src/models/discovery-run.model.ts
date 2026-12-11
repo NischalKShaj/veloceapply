@@ -1,15 +1,7 @@
 import mongoose, { Document, Schema } from "mongoose";
+import type { DiscoveryRunStatus, DiscoverySourceSummary } from "shared-types";
 
-export type DiscoveryRunStatus = "running" | "completed" | "partial" | "failed";
-
-export interface DiscoverySourceSummary {
-  name: string;
-  status: "succeeded" | "skipped" | "failed";
-  found: number;
-  inserted: number;
-  updated: number;
-  error: string | null;
-}
+export type { DiscoveryRunStatus, DiscoverySourceSummary };
 
 export interface DiscoveryRunDocument extends Document {
   userId: mongoose.Types.ObjectId;
@@ -80,7 +72,7 @@ const discoveryRunSchema = new Schema<DiscoveryRunDocument>(
 discoveryRunSchema.index({ userId: 1, startedAt: -1 });
 
 const DiscoveryRunModel =
-  mongoose.models.DiscoveryRun ??
+  (mongoose.models.DiscoveryRun as mongoose.Model<DiscoveryRunDocument>) ??
   mongoose.model<DiscoveryRunDocument>("DiscoveryRun", discoveryRunSchema);
 
 export default DiscoveryRunModel;

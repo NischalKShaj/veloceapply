@@ -91,7 +91,7 @@ const candidatePreferencesSchema = new Schema<CandidatePreferencesDocument>(
       type: Number,
       min: 30,
       max: 1440,
-      default: 45,
+      default: 240,
     },
 
     isActive: {

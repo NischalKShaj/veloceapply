@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Swal from "sweetalert2";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import {
@@ -13,12 +12,9 @@ import {
   ApiError,
   getPreferences,
   getResumeProfile,
-  getUserProfile,
   savePreferences,
-  updateAutoSubmitEnabled,
   type CandidatePreferences,
 } from "@/lib/api";
-import { updateAutoSubmitWithConfirmation } from "@/lib/auto-submit";
 
 const defaultPreferences: CandidatePreferences = {
   targetRoles: [],
@@ -30,6 +26,7 @@ const defaultPreferences: CandidatePreferences = {
   preferredSkills: [],
   minMatchScore: 75,
   dailyApplicationLimit: 5,
+  discoveryIntervalMinutes: 240,
   isActive: false,
 };
 
@@ -53,15 +50,12 @@ export default function PreferencesClient() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [autoSubmitEnabled, setAutoSubmitEnabled] = useState(false);
-  const [autoSubmitLoading, setAutoSubmitLoading] = useState(true);
-  const [autoSubmitReady, setAutoSubmitReady] = useState(false);
-  const [autoSubmitSaving, setAutoSubmitSaving] = useState(false);
-  const [autoSubmitError, setAutoSubmitError] = useState("");
-  const [autoSubmitMessage, setAutoSubmitMessage] = useState("");
 
   const applyPreferences = useCallback((saved: CandidatePreferences) => {
-    setPreferences(saved);
+    setPreferences({
+      ...saved,
+      discoveryIntervalMinutes: saved.discoveryIntervalMinutes ?? 240,
+    });
     setRoles(asText(saved.targetRoles));
     setLocations(asText(saved.preferredLocations));
     setMandatorySkills(asText(saved.mandatorySkills));
@@ -99,33 +93,6 @@ export default function PreferencesClient() {
       active = false;
     };
   }, [applyPreferences]);
-
-  useEffect(() => {
-    let active = true;
-
-    getUserProfile().then(
-      (profile) => {
-        if (!active) return;
-        setAutoSubmitEnabled(profile.autoSubmitEnabled);
-        setAutoSubmitReady(true);
-        setAutoSubmitError("");
-      },
-      (requestError: unknown) => {
-        if (!active) return;
-        setAutoSubmitError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Unable to load your automatic submission setting.",
-        );
-      },
-    ).finally(() => {
-      if (active) setAutoSubmitLoading(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -181,87 +148,6 @@ export default function PreferencesClient() {
       );
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function reloadAutoSubmitSetting() {
-    setAutoSubmitError("");
-    setAutoSubmitLoading(true);
-    try {
-      const profile = await getUserProfile();
-      setAutoSubmitEnabled(profile.autoSubmitEnabled);
-      setAutoSubmitReady(true);
-    } catch (requestError) {
-      setAutoSubmitError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to load your automatic submission setting.",
-      );
-    } finally {
-      setAutoSubmitLoading(false);
-    }
-  }
-
-  async function handleAutoSubmitChange(enabled: boolean) {
-    setAutoSubmitError("");
-    setAutoSubmitMessage("");
-    setAutoSubmitSaving(true);
-
-    try {
-      const updatedProfile = await updateAutoSubmitWithConfirmation(
-        enabled,
-        async () => {
-          const confirmation = await Swal.fire({
-            title: "Enable automatic submissions?",
-            text: "Eligible email and supported job-portal applications may be submitted automatically when they meet your preferences and pass all safety checks.",
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonText: "Enable auto-submit",
-            cancelButtonText: "Keep it off",
-            focusCancel: true,
-            reverseButtons: true,
-            buttonsStyling: false,
-            customClass: {
-              popup: "veloce-swal-popup",
-              title: "veloce-swal-title",
-              htmlContainer: "veloce-swal-copy",
-              actions: "veloce-swal-actions",
-              confirmButton: "button button-primary",
-              cancelButton: "button button-secondary",
-            },
-          });
-          return confirmation.isConfirmed;
-        },
-        updateAutoSubmitEnabled,
-      );
-
-      if (!updatedProfile) return;
-      setAutoSubmitEnabled(updatedProfile.autoSubmitEnabled);
-      setAutoSubmitReady(true);
-
-      try {
-        const persistedProfile = await getUserProfile();
-        setAutoSubmitEnabled(persistedProfile.autoSubmitEnabled);
-      } catch {
-        setAutoSubmitError(
-          "The setting was saved, but its latest value could not be refreshed.",
-        );
-        return;
-      }
-
-      setAutoSubmitMessage(
-        updatedProfile.autoSubmitEnabled
-          ? "Automatic submission is enabled."
-          : "Automatic submission is disabled.",
-      );
-    } catch (requestError) {
-      setAutoSubmitError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to update automatic submission.",
-      );
-    } finally {
-      setAutoSubmitSaving(false);
     }
   }
 
@@ -547,6 +433,20 @@ export default function PreferencesClient() {
                 value={preferences.dailyApplicationLimit}
               />
             </label>
+            <label className="field">
+              <span>Discovery interval (minutes)</span>
+              <input
+                className="input-field"
+                max={1440}
+                min={30}
+                onChange={(event) =>
+                  update("discoveryIntervalMinutes", Number(event.target.value))
+                }
+                type="number"
+                value={preferences.discoveryIntervalMinutes ?? 240}
+              />
+              <small className="muted-copy">Default: 240 minutes (every 4 hours).</small>
+            </label>
           </div>
         </section>
 
@@ -554,62 +454,20 @@ export default function PreferencesClient() {
           <div className="settings-section-heading">
             <span className="section-index">04</span>
             <div>
-              <h2>Automatic submission</h2>
-              <p>Choose whether eligible applications can be sent for you.</p>
+              <h2>Manual approval safety</h2>
+              <p>Every application requires your explicit approval before sending.</p>
             </div>
           </div>
           <p>
-            When enabled, eligible email and supported job-portal applications
-            may be submitted automatically after the existing safety checks.
-            Unsupported questions and verification challenges still require
-            manual review.
+            Continuous discovery finds, evaluates, and prepares qualified jobs
+            using your original uploaded PDF resume, but no application email or
+            portal submission is ever sent automatically without your approval.
           </p>
           <p className="muted-copy">
-            Current criteria: at least {preferences.minMatchScore}% match and
-            up to {preferences.dailyApplicationLimit} applications per day.
+            Current criteria: at least {preferences.minMatchScore}% match,
+            discovery every {preferences.discoveryIntervalMinutes ?? 240} minutes,
+            and up to {preferences.dailyApplicationLimit} applications per day.
           </p>
-          {autoSubmitError && (
-            <Alert>
-              {autoSubmitError}{" "}
-              <button
-                className="text-button"
-                disabled={autoSubmitLoading || autoSubmitSaving}
-                onClick={() => void reloadAutoSubmitSetting()}
-                type="button"
-              >
-                Retry
-              </button>
-            </Alert>
-          )}
-          {autoSubmitMessage && (
-            <Alert type="success">{autoSubmitMessage}</Alert>
-          )}
-          {autoSubmitLoading || !autoSubmitReady ? (
-            <small>
-              {autoSubmitLoading
-                ? "Loading automatic submission setting…"
-                : "Automatic submission setting is unavailable until it can be refreshed."}
-            </small>
-          ) : (
-            <label className="checkbox-option">
-              <input
-                checked={autoSubmitEnabled}
-                disabled={autoSubmitSaving}
-                onChange={(event) =>
-                  void handleAutoSubmitChange(event.target.checked)
-                }
-                role="switch"
-                type="checkbox"
-              />
-              <span>
-                {autoSubmitSaving
-                  ? "Updating…"
-                  : autoSubmitEnabled
-                    ? "Auto-submit is on"
-                    : "Auto-submit is off"}
-              </span>
-            </label>
-          )}
         </section>
 
         <div className="form-actions">

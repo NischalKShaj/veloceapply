@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Swal from "sweetalert2";
 import { useEffect, useState, type FormEvent } from "react";
 
 import {
@@ -11,20 +12,41 @@ import {
   PageHeader,
   StatusBadge,
 } from "@/components/workspace-ui";
-import { getJobs, type JobListing, type PaginatedResult } from "@/lib/api";
+import {
+  getJobs,
+  prepareJobApplication,
+  rejectJob,
+  restoreJob,
+  type JobListing,
+  type PaginatedResult,
+} from "@/lib/api";
 
 const statusOptions = [
   ["", "All statuses"],
   ["unapplied", "Not applied"],
   ["in_progress", "In progress"],
   ["submitted", "Submitted"],
-  ["prepared", "Prepared"],
+  ["prepared", "Awaiting approval"],
   ["failed", "Failed"],
+];
+
+const classificationOptions = [
+  ["", "Active evaluations"],
+  ["qualified", "Qualified"],
+  ["needs_review", "Needs review"],
+  ["not_qualified", "Not qualified"],
+  ["rejected", "Rejected"],
 ];
 
 const requestJobs = (
   page: number,
-  filters: { role: string; location: string; minScore: string; status: string },
+  filters: {
+    role: string;
+    location: string;
+    minScore: string;
+    status: string;
+    classification: string;
+  },
   sortBy: "latest" | "match",
 ) => {
   const query = new URLSearchParams({ page: String(page), limit: "20" });
@@ -32,6 +54,9 @@ const requestJobs = (
   if (filters.location) query.set("location", filters.location);
   if (filters.minScore) query.set("minMatchScore", filters.minScore);
   if (filters.status) query.set("status", filters.status);
+  if (filters.classification) {
+    query.set("classification", filters.classification);
+  }
   query.set("sortBy", sortBy);
   return getJobs(query);
 };
@@ -41,16 +66,23 @@ export default function JobsClient() {
   const [location, setLocation] = useState("");
   const [minScore, setMinScore] = useState("");
   const [status, setStatus] = useState("");
+  const [classification, setClassification] = useState("");
   const [sortBy, setSortBy] = useState<"latest" | "match">("latest");
   const [appliedFilters, setAppliedFilters] = useState({
     role: "",
     location: "",
     minScore: "",
     status: "",
+    classification: "",
   });
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<PaginatedResult<JobListing> | null>(null);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
+  const [rejectingJobId, setRejectingJobId] = useState<string | null>(null);
+  const [preparingJobId, setPreparingJobId] = useState<string | null>(null);
+  const [restoringJobId, setRestoringJobId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -92,7 +124,87 @@ export default function JobsClient() {
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPage(1);
-    setAppliedFilters({ role, location, minScore, status });
+    setAppliedFilters({ role, location, minScore, status, classification });
+  }
+
+  async function handleRejectJob(job: JobListing) {
+    const confirmation = await Swal.fire({
+      title: `Reject ${job.title}?`,
+      text: `Mark ${job.title} at ${job.company} as rejected so automation skips it and it moves out of your active job feed.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Reject job",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "veloce-swal-popup",
+        title: "veloce-swal-title",
+        htmlContainer: "veloce-swal-copy",
+        actions: "veloce-swal-actions",
+        confirmButton: "button button-primary",
+        cancelButton: "button button-secondary",
+      },
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setRejectingJobId(job.jobId);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await rejectJob(job.jobId);
+      setActionMessage(`Rejected "${job.title}" at ${job.company}.`);
+      setResult(await requestJobs(page, appliedFilters, sortBy));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to reject this job.",
+      );
+    } finally {
+      setRejectingJobId(null);
+    }
+  }
+
+  async function handlePrepareJob(job: JobListing) {
+    setPreparingJobId(job.jobId);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await prepareJobApplication(job.jobId);
+      setActionMessage(
+        `Prepared application for "${job.title}" at ${job.company}. Open Applications to review and approve it before sending.`,
+      );
+      setResult(await requestJobs(page, appliedFilters, sortBy));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to prepare this application.",
+      );
+    } finally {
+      setPreparingJobId(null);
+    }
+  }
+
+  async function handleRestoreJob(job: JobListing) {
+    setRestoringJobId(job.jobId);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await restoreJob(job.jobId);
+      setActionMessage(`Restored "${job.title}" at ${job.company}.`);
+      setResult(await requestJobs(page, appliedFilters, sortBy));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to restore this job.",
+      );
+    } finally {
+      setRestoringJobId(null);
+    }
   }
 
   return (
@@ -153,6 +265,20 @@ export default function JobsClient() {
             ))}
           </select>
         </label>
+        <label className="field filter-field">
+          <span>Classification</span>
+          <select
+            className="input-field"
+            onChange={(event) => setClassification(event.target.value)}
+            value={classification}
+          >
+            {classificationOptions.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <button className="button button-primary filter-button" type="submit">
           Apply filters
         </button>
@@ -166,6 +292,8 @@ export default function JobsClient() {
           </button>
         </Alert>
       )}
+      {actionError && <Alert>{actionError}</Alert>}
+      {actionMessage && <Alert type="success">{actionMessage}</Alert>}
 
       {!result && !error ? (
         <LoadingState label="Finding your matches…" />
@@ -236,15 +364,16 @@ export default function JobsClient() {
                   {job.workMode.map((mode) => (
                     <StatusBadge key={mode} status={mode} />
                   ))}
-                  <span
-                    className={`status-badge ${
-                      job.isQualified
-                        ? "status-qualified"
-                        : "status-unqualified"
-                    }`}
-                  >
-                    {job.isQualified ? "Qualified" : "Not qualified"}
-                  </span>
+                  {job.isRejected && <StatusBadge status="rejected" />}
+                  <StatusBadge
+                    status={
+                      job.classification ??
+                      (job.isQualified ? "qualified" : "not_qualified")
+                    }
+                  />
+                  {job.source && (
+                    <span className="plain-chip">Source: {job.source}</span>
+                  )}
                   {job.employmentType && (
                     <span className="plain-chip">{job.employmentType}</span>
                   )}
@@ -265,6 +394,14 @@ export default function JobsClient() {
                 </div>
 
                 <p className="job-description">{job.description}</p>
+
+                {job.reasons && job.reasons.length > 0 && (
+                  <ul className="reason-list" aria-label="Match evaluation reasons">
+                    {job.reasons.slice(0, 3).map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
 
                 {(job.matchedRequiredSkills.length > 0 ||
                   job.missingRequiredSkills.length > 0 ||
@@ -352,6 +489,27 @@ export default function JobsClient() {
                     >
                       Job details
                     </Link>
+                    {job.application ? (
+                      <Link
+                        className="button button-secondary button-small"
+                        href={`/applications/${encodeURIComponent(job.application.id)}`}
+                      >
+                        Review application
+                      </Link>
+                    ) : (
+                      !job.isRejected && (
+                        <button
+                          className="button button-primary button-small"
+                          disabled={preparingJobId === job.jobId}
+                          onClick={() => void handlePrepareJob(job)}
+                          type="button"
+                        >
+                          {preparingJobId === job.jobId
+                            ? "Preparing…"
+                            : "Prepare application"}
+                        </button>
+                      )
+                    )}
                     <a
                       className="button button-secondary button-small"
                       href={job.applicationUrl}
@@ -360,9 +518,35 @@ export default function JobsClient() {
                     >
                       {job.application?.status === "prepared"
                         ? "Continue application"
-                        : "View application"}
+                        : "Open posting"}
                       <span aria-hidden="true"> ↗</span>
                     </a>
+                    {job.isRejected ? (
+                      <button
+                        className="button button-secondary button-small"
+                        disabled={restoringJobId === job.jobId}
+                        onClick={() => void handleRestoreJob(job)}
+                        type="button"
+                      >
+                        {restoringJobId === job.jobId
+                          ? "Restoring…"
+                          : "Restore job"}
+                      </button>
+                    ) : (
+                      job.application?.status !== "submitted" &&
+                      job.application?.status !== "in_progress" && (
+                        <button
+                          className="button button-danger button-small"
+                          disabled={rejectingJobId === job.jobId}
+                          onClick={() => void handleRejectJob(job)}
+                          type="button"
+                        >
+                          {rejectingJobId === job.jobId
+                            ? "Rejecting…"
+                            : "Reject job"}
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
               </article>

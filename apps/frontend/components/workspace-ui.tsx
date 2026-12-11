@@ -83,8 +83,12 @@ export function StatusBadge({ status }: { status: string }) {
   const labels: Record<string, string> = {
     in_progress: "In progress",
     submitted: "Submitted",
-    prepared: "Prepared",
+    prepared: "Awaiting approval",
     failed: "Failed",
+    qualified: "Qualified",
+    needs_review: "Needs review",
+    not_qualified: "Not qualified",
+    rejected: "Rejected",
     remote: "Remote",
     hybrid: "Hybrid",
     onsite: "On-site",

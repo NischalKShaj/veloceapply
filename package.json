@@ -8,9 +8,10 @@
     "packages/*"
   ],
   "scripts": {
+    "build:packages": "npm run build --workspace=packages/shared-types && npm run build --workspace=packages/validators",
     "dev": "npm run dev --workspace=apps/frontend",
-    "dev:backend": "npm run dev --workspace=apps/backend",
-    "dev:worker": "npm run build --workspace=apps/backend && npm run dev --workspace=apps/worker"
+    "dev:backend": "npm run build:packages && npm run dev --workspace=apps/backend",
+    "dev:worker": "npm run build:packages && npm run build --workspace=apps/backend && npm run dev --workspace=apps/worker"
   },
   "dependencies": {
     "cors": "^2.8.6",

@@ -7,6 +7,7 @@ import type { ResumeProfile } from "../models/resume.model.js";
 import type {
   JobMatchBreakdown,
   JobMatchResult,
+  MatchClassification,
 } from "../types/job-matching.interface.js";
 
 const REQUIRED_SKILL_COVERAGE_THRESHOLD = 75;
@@ -296,6 +297,7 @@ class JobMatchingService {
             0,
           ) / totalAvailableWeight;
 
+    const roundedScore = Math.round(overallScore);
     const missingCandidateMandatorySkills = candidateMandatorySkills.missing;
 
     const isQualified =
@@ -307,9 +309,110 @@ class JobMatchingService {
       (job.preferredSkills.length === 0 ||
         jobPreferredSkills.score >= PREFERRED_SKILL_COVERAGE_THRESHOLD);
 
+    const hasSevereSkillGap =
+      missingCandidateMandatorySkills.length > 0 ||
+      (job.requiredSkills.length > 0 && jobRequiredSkills.score < 50);
+
+    const classification: MatchClassification = isQualified
+      ? "qualified"
+      : !hasSevereSkillGap &&
+          ((roundedScore >= preferences.minMatchScore &&
+            dataCoverage < MINIMUM_DATA_COVERAGE) ||
+            roundedScore >= Math.max(50, preferences.minMatchScore - 10))
+        ? "needs_review"
+        : "not_qualified";
+
+    const reasons: string[] = [];
+
+    if (preferences.targetRoles.length > 0) {
+      reasons.push(
+        breakdown.titleScore === 100
+          ? "Job title aligns with your target roles"
+          : "Job title does not match your target roles",
+      );
+    }
+
+    if (missingCandidateMandatorySkills.length > 0) {
+      reasons.push(
+        `Missing your mandatory skills: ${missingCandidateMandatorySkills.join(", ")}`,
+      );
+    } else if (preferences.mandatorySkills.length > 0) {
+      reasons.push("Matches all of your mandatory skills");
+    }
+
+    if (job.requiredSkills.length === 0) {
+      reasons.push("Job did not list required skills");
+    } else if (jobRequiredSkills.missing.length > 0) {
+      reasons.push(
+        `Missing job-required skills: ${jobRequiredSkills.missing.join(", ")}`,
+      );
+    } else {
+      reasons.push("Meets all listed required skills");
+    }
+
+    if (
+      job.preferredSkills.length > 0 &&
+      jobPreferredSkills.score < PREFERRED_SKILL_COVERAGE_THRESHOLD &&
+      jobPreferredSkills.missing.length > 0
+    ) {
+      reasons.push(
+        `Preferred skills coverage is ${Math.round(jobPreferredSkills.score)}% (missing: ${jobPreferredSkills.missing.join(", ")})`,
+      );
+    }
+
+    if (job.experienceMin === null) {
+      reasons.push("Minimum experience not specified in posting");
+    } else if (breakdown.experienceScore === 100) {
+      reasons.push(
+        `Meets minimum experience requirement (${job.experienceMin}+ yrs)`,
+      );
+    } else {
+      reasons.push(
+        `Requires ${job.experienceMin}+ yrs experience (above your ${preferences.experienceYears} yrs)`,
+      );
+    }
+
+    if (job.location.length > 0 && preferences.preferredLocations.length > 0) {
+      reasons.push(
+        breakdown.locationScore === 100
+          ? "Location matches your preferred locations"
+          : "Location is outside your preferred locations",
+      );
+    }
+
+    if (job.workMode.length > 0 && preferences.workMode.length > 0) {
+      reasons.push(
+        breakdown.workModeScore === 100
+          ? "Work mode matches your preferences"
+          : "Work mode does not match your preferences",
+      );
+    }
+
+    if (jobSalaryMinLpa === null) {
+      reasons.push("Salary not disclosed in INR");
+    } else if (breakdown.salaryScore === 100) {
+      reasons.push(`Meets minimum salary (${preferences.minSalaryLpa} LPA)`);
+    } else {
+      reasons.push(
+        `Listed minimum salary (${jobSalaryMinLpa} LPA) is below your ${preferences.minSalaryLpa} LPA target`,
+      );
+    }
+
+    if (dataCoverage < MINIMUM_DATA_COVERAGE) {
+      reasons.push(
+        `Limited job details provided (${Math.round(dataCoverage)}% criteria coverage)`,
+      );
+    }
+
+    if (roundedScore < preferences.minMatchScore) {
+      reasons.push(
+        `Overall score (${roundedScore}%) is below your ${preferences.minMatchScore}% threshold`,
+      );
+    }
+
     return {
       jobId: job._id.toString(),
-      overallScore: Math.round(overallScore),
+      overallScore: roundedScore,
       breakdown,
       missingCandidateMandatorySkills,
       missingJobRequiredSkills: jobRequiredSkills.missing,
@@ -317,6 +420,8 @@ class JobMatchingService {
       matchedJobRequiredSkills: jobRequiredSkills.matched,
       matchedPreferredSkills: jobPreferredSkills.matched,
       isQualified,
+      classification,
+      reasons,
     };
   }
 }

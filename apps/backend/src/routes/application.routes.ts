@@ -16,6 +16,16 @@ router.patch(
   WorkspaceController.markApplicationSubmitted,
 );
 router.patch(
+  "/:applicationId/reject",
+  AuthMiddleware.authenticate,
+  WorkspaceController.rejectApplication,
+);
+router.patch(
+  "/:applicationId/restore",
+  AuthMiddleware.authenticate,
+  WorkspaceController.restoreApplication,
+);
+router.patch(
   "/:applicationId/authorize-browser-submission",
   AuthMiddleware.authenticate,
   WorkspaceController.authorizeBrowserSubmission,

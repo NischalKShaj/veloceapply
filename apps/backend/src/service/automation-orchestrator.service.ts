@@ -8,8 +8,11 @@ import CandidatePreferencesModel from "../models/candidatePreference.model.js";
 import DiscoveryRunModel from "../models/discovery-run.model.js";
 import UserJobMatchModel from "../models/user-job-match.model.js";
 import ApplicationModel from "../models/application.model.js";
+import { User } from "../models/user.model.js";
 
 import ApplicationQuotaService from "./application-quota.service.js";
+import { DEFAULT_DISCOVERY_INTERVAL_MINUTES } from "./automation-scheduler.service.js";
+import EmailSubmissionService from "./email-submission.service.js";
 import JobDiscoveryService from "./job-discovery.service.js";
 import JobIngestionService from "./job.service.js";
 import JobMatchingPipelineService from "./job-matching-pipeline.service.js";
@@ -82,10 +85,11 @@ class AutomationOrchestratorService {
           .filter((jobId) => successfullyMatchedJobIds.has(jobId.toString()))
           .map((jobId) => jobId.toString());
 
-        // 4. Retrieve qualified matches above the user's minimum score.
+        // 4. Retrieve qualified, non-rejected matches above the user's minimum score.
         const qualifiedMatches = await UserJobMatchModel.find({
           userId,
           isQualified: true,
+          isRejected: { $ne: true },
           overallScore: { $gte: preferences.minMatchScore },
           jobId: {
             $in: eligibleJobIds,
@@ -128,6 +132,7 @@ class AutomationOrchestratorService {
         }
       }
 
+      const completedAt = new Date();
       if (discoveryRun?._id) {
         const hasSourceFailures = (discoveryResult.sources ?? []).some(
           (source) => source.status === "failed",
@@ -136,7 +141,7 @@ class AutomationOrchestratorService {
           { _id: discoveryRun._id },
           {
             $set: {
-              finishedAt: new Date(),
+              finishedAt: completedAt,
               status: hasSourceFailures ? "partial" : "completed",
               sources: discoveryResult.sources ?? [],
               totalFound: discoveryResult.jobsFound ?? 0,
@@ -147,6 +152,36 @@ class AutomationOrchestratorService {
             },
           },
         ).catch(() => {});
+      }
+
+      const user = await User.findById(userId)
+        .select("name email")
+        .catch(() => null);
+      if (user?.email) {
+        await EmailSubmissionService.sendDiscoverySummaryEmail({
+          recipientEmail: user.email,
+          recipientName: user.name,
+          jobsFound: discoveryResult.jobsFound ?? 0,
+          jobsInserted: discoveryResult.ingestion?.inserted ?? 0,
+          jobsUpdated: discoveryResult.ingestion?.updated ?? 0,
+          qualifiedCount: matchingResult.qualified ?? 0,
+          applicationsPrepared: processedCount,
+          intervalMinutes:
+            preferences.discoveryIntervalMinutes ??
+            DEFAULT_DISCOVERY_INTERVAL_MINUTES,
+          sources: (discoveryResult.sources ?? []).map((source) => ({
+            name: source.name,
+            status: source.status,
+            found: source.found,
+            error: source.error ?? null,
+          })),
+          runAt: completedAt,
+        }).catch((emailError) => {
+          console.error(
+            "[AutomationOrchestrator] Discovery summary email failed:",
+            emailError,
+          );
+        });
       }
 
       return {

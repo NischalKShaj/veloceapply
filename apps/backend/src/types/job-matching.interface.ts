@@ -1,14 +1,6 @@
-// file to crate the interface for matching the job
+import type { JobMatchBreakdown, MatchClassification } from "shared-types";
 
-export interface JobMatchBreakdown {
-  titleScore: number;
-  mandatorySkillsScore: number;
-  preferredSkillsScore: number;
-  experienceScore: number;
-  locationScore: number;
-  workModeScore: number;
-  salaryScore: number;
-}
+export type { JobMatchBreakdown, MatchClassification };
 
 export interface JobMatchResult {
   jobId: string;
@@ -23,4 +15,6 @@ export interface JobMatchResult {
   matchedPreferredSkills: string[];
 
   isQualified: boolean;
+  classification: MatchClassification;
+  reasons: string[];
 }

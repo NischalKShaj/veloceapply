@@ -1,3 +1,29 @@
+import type {
+  ApplicationMethod,
+  ApplicationResult as ApplicationStatus,
+  BrowserExecutionStatus,
+  CandidatePreferencesData as CandidatePreferences,
+  DiscoveryRunStatus,
+  DiscoverySourceSummary,
+  JobMatchBreakdown,
+  MatchClassification,
+  UserSummary,
+  WorkMode,
+} from "shared-types";
+
+export type {
+  ApplicationMethod,
+  ApplicationStatus,
+  BrowserExecutionStatus,
+  CandidatePreferences,
+  DiscoveryRunStatus,
+  DiscoverySourceSummary,
+  JobMatchBreakdown,
+  MatchClassification,
+  UserSummary,
+  WorkMode,
+};
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
   "http://localhost:5000";
@@ -9,32 +35,13 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
-export interface UserSummary {
-  id: string;
-  name: string;
-  email: string;
-}
-
 export interface UserProfile extends UserSummary {
-  autoSubmitEnabled: boolean;
+  id: string;
 }
 
 export interface LoginResult {
   token: string;
   user: UserSummary;
-}
-
-export interface CandidatePreferences {
-  targetRoles: string[];
-  preferredLocations: string[];
-  workMode: ("remote" | "hybrid" | "onsite")[];
-  minSalaryLpa: number;
-  experienceYears: number;
-  mandatorySkills: string[];
-  preferredSkills: string[];
-  minMatchScore: number;
-  dailyApplicationLimit: number;
-  isActive: boolean;
 }
 
 export interface ResumeProfile {
@@ -91,7 +98,7 @@ export interface JobListing {
   company: string;
   description: string;
   location: string[];
-  workMode: ("remote" | "hybrid" | "onsite")[];
+  workMode: WorkMode[];
   employmentType: string | null;
   salaryMin: number | null;
   salaryMax: number | null;
@@ -99,10 +106,15 @@ export interface JobListing {
   requiredSkills: string[];
   preferredSkills: string[];
   applicationUrl: string;
+  source?: string;
   addedAt: string | null;
   postedAt: string | null;
   matchScore: number;
   isQualified: boolean;
+  classification?: MatchClassification;
+  reasons?: string[];
+  isRejected?: boolean;
+  rejectedAt?: string | null;
   matchedRequiredSkills: string[];
   missingRequiredSkills: string[];
   missingPreferredSkills: string[];
@@ -120,32 +132,8 @@ export interface JobListing {
 export interface JobDetails extends JobListing {
   experienceMin: number | null;
   experienceMax: number | null;
-  breakdown: {
-    titleScore: number;
-    mandatorySkillsScore: number;
-    preferredSkillsScore: number;
-    experienceScore: number;
-    locationScore: number;
-    workModeScore: number;
-    salaryScore: number;
-  };
+  breakdown: JobMatchBreakdown;
 }
-
-export type ApplicationStatus =
-  | "in_progress"
-  | "submitted"
-  | "prepared"
-  | "failed";
-
-export type ApplicationMethod = "direct" | "email" | "external_portal";
-export type BrowserExecutionStatus =
-  | "not_queued"
-  | "queued"
-  | "running"
-  | "awaiting_authorization"
-  | "manual_review"
-  | "submitted"
-  | "failed";
 
 export interface ApplicationListing {
   id: string;
@@ -166,6 +154,7 @@ export interface ApplicationDetails extends ApplicationListing {
   jobDescription: string;
   source: string;
   externalId: string;
+  officialWebsite?: string | null;
   applicationEmail: string | null;
   applicationEmailType: string | null;
   applicationEmailSource: string | null;
@@ -186,22 +175,44 @@ export interface PaginatedResult<T> {
   };
 }
 
+export interface DiscoveryRunSummary {
+  status: DiscoveryRunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  totalFound: number;
+  totalInserted: number;
+  totalUpdated: number;
+  jobsMatched: number;
+  applicationsPrepared: number;
+  errorMessage: string | null;
+  sources: DiscoverySourceSummary[];
+}
+
 export interface DashboardSummary {
   jobs: {
     discovered: number;
+    discoveredToday: number;
     matching: number;
+    needsReview: number;
+    notQualified: number;
+    rejected?: number;
   };
   applications: {
     total: number;
     inProgress: number;
     submitted: number;
     prepared: number;
+    awaitingApproval: number;
+    rejected?: number;
     failed: number;
     today: number;
     dailyLimit: number;
   };
   automation: {
     isActive: boolean;
+    intervalMinutes: number;
+    nextRunAt: string | null;
+    lastRun: DiscoveryRunSummary | null;
   };
 }
 
@@ -402,13 +413,6 @@ export function updateUserProfile(
   });
 }
 
-export function updateAutoSubmitEnabled(enabled: boolean) {
-  return apiRequest<UserProfile>("/users/me/auto-submit", {
-    method: "PATCH",
-    body: JSON.stringify({ autoSubmitEnabled: enabled }),
-  });
-}
-
 export function updateSessionUser(user: UserSummary) {
   window.sessionStorage.setItem("veloceapply_user", JSON.stringify(user));
   window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
@@ -427,6 +431,35 @@ export function getJobs(query: URLSearchParams) {
 
 export function getJobDetails(jobId: string) {
   return apiRequest<JobDetails>(`/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export function rejectJob(jobId: string) {
+  return apiRequest<{
+    jobId: string;
+    isRejected: boolean;
+    rejectedAt: string | null;
+  }>(`/jobs/${encodeURIComponent(jobId)}/reject`, {
+    method: "PATCH",
+  });
+}
+
+export function restoreJob(jobId: string) {
+  return apiRequest<{
+    jobId: string;
+    isRejected: boolean;
+    rejectedAt: null;
+  }>(`/jobs/${encodeURIComponent(jobId)}/restore`, {
+    method: "PATCH",
+  });
+}
+
+export function prepareJobApplication(jobId: string) {
+  return apiRequest<{
+    jobId: string;
+    applicationId: string | null;
+  }>(`/jobs/${encodeURIComponent(jobId)}/prepare`, {
+    method: "POST",
+  });
 }
 
 export function getApplications(query: URLSearchParams) {
@@ -448,6 +481,26 @@ export function markApplicationSubmitted(applicationId: string) {
     status: ApplicationStatus;
     submittedAt: string;
   }>(`/applications/${encodeURIComponent(applicationId)}/submit`, {
+    method: "PATCH",
+  });
+}
+
+export function rejectApplication(applicationId: string) {
+  return apiRequest<{
+    id: string;
+    jobId: string;
+    status: ApplicationStatus;
+  }>(`/applications/${encodeURIComponent(applicationId)}/reject`, {
+    method: "PATCH",
+  });
+}
+
+export function restoreApplication(applicationId: string) {
+  return apiRequest<{
+    id: string;
+    jobId: string;
+    status: ApplicationStatus;
+  }>(`/applications/${encodeURIComponent(applicationId)}/restore`, {
     method: "PATCH",
   });
 }

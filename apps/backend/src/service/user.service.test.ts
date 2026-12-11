@@ -19,7 +19,6 @@ const profile = {
   _id: { toString: () => USER_ID },
   name: "Candidate",
   email: "candidate@example.com",
-  autoSubmitEnabled: false,
 };
 
 describe("UserService", () => {
@@ -37,7 +36,6 @@ describe("UserService", () => {
       id: USER_ID,
       name: "Candidate",
       email: "candidate@example.com",
-      autoSubmitEnabled: false,
     });
     expect(userMocks.findById).toHaveBeenCalledWith(USER_ID);
   });
@@ -47,7 +45,6 @@ describe("UserService", () => {
       ...profile,
       name: "Updated Candidate",
       email: "updated@example.com",
-      autoSubmitEnabled: false,
     });
 
     await expect(
@@ -59,7 +56,6 @@ describe("UserService", () => {
       id: USER_ID,
       name: "Updated Candidate",
       email: "updated@example.com",
-      autoSubmitEnabled: false,
     });
     expect(userMocks.findByIdAndUpdate).toHaveBeenCalledWith(
       USER_ID,
@@ -69,25 +65,6 @@ describe("UserService", () => {
           email: "updated@example.com",
         },
       },
-      { returnDocument: "after", runValidators: true },
-    );
-  });
-
-  it("updates only the authenticated user's automatic submission setting", async () => {
-    userMocks.findByIdAndUpdate.mockResolvedValueOnce({
-      ...profile,
-      autoSubmitEnabled: true,
-    });
-
-    await expect(
-      UserService.setAutoSubmitEnabled(USER_ID, true),
-    ).resolves.toMatchObject({
-      id: USER_ID,
-      autoSubmitEnabled: true,
-    });
-    expect(userMocks.findByIdAndUpdate).toHaveBeenCalledWith(
-      USER_ID,
-      { $set: { autoSubmitEnabled: true } },
       { returnDocument: "after", runValidators: true },
     );
   });

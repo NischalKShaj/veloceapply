@@ -4,7 +4,13 @@ import Link from "next/link";
 import Swal from "sweetalert2";
 import { useCallback, useEffect, useState } from "react";
 
-import { Alert, LoadingState, PageHeader } from "@/components/workspace-ui";
+import {
+  Alert,
+  formatDate,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+} from "@/components/workspace-ui";
 import {
   ApiError,
   getDashboard,
@@ -149,13 +155,18 @@ export default function DashboardClient() {
       setBusy(false);
     }
 
+    const intervalMinutes = summary?.automation.intervalMinutes ?? 240;
+    const intervalLabel =
+      intervalMinutes === 240
+        ? "4 hours (240 minutes)"
+        : `${intervalMinutes} minutes`;
     const confirmation = await Swal.fire({
-      title: "Start an automation run?",
-      text: "This queues one run now, then schedules a run each day at 10:00 IST while automation is active. Each run uses your saved resume and preferences to find and match jobs, then processes eligible applications within your daily limit.",
+      title: "Start continuous job discovery?",
+      text: `This queues one run now, then repeats every ${intervalLabel} while active. Each run finds and matches jobs using your saved resume and preferences, emails you a run summary, and prepares eligible applications for your manual approval.`,
       icon: "info",
       iconColor: "#176f50",
       footer:
-        "Job searches use the shared provider API quota and may be skipped if it is exhausted. External portal applications are prepared for you to complete. Pausing prevents future scheduled runs; an in-progress run may finish.",
+        "No application is ever submitted without your explicit approval. Pausing stops future scheduled runs; an in-progress run may finish.",
       showCancelButton: true,
       confirmButtonText: "Start automation",
       cancelButtonText: "Cancel",
@@ -289,12 +300,21 @@ export default function DashboardClient() {
           />
           <div>
             <strong>
-              Automation {data.automation.isActive ? "is active" : "is paused"}
+              Continuous discovery{" "}
+              {data.automation.isActive ? "is active" : "is stopped"}
             </strong>
             <p>
               {data.automation.isActive
-                ? "Automation runs once when started, then daily at 10:00 IST while active."
-                : "Start automation when your resume and job preferences are ready."}
+                ? `Runs every ${
+                    data.automation.intervalMinutes === 240
+                      ? "4 hours (240 minutes)"
+                      : `${data.automation.intervalMinutes} minutes`
+                  }.${
+                    data.automation.nextRunAt
+                      ? ` Next scheduled run: ${formatDate(data.automation.nextRunAt, true)}.`
+                      : ""
+                  }`
+                : "Start continuous discovery when your resume and job preferences are ready."}
             </p>
           </div>
         </div>
@@ -305,27 +325,107 @@ export default function DashboardClient() {
 
       <section className="metric-grid" aria-label="Job search summary">
         <article className="metric-card">
-          <span className="metric-label">Jobs discovered</span>
-          <strong className="metric-value">{data.jobs.discovered}</strong>
+          <span className="metric-label">Discovered today</span>
+          <strong className="metric-value">{data.jobs.discoveredToday}</strong>
           <span className="metric-caption">
-            Jobs considered for your preferences
+            {data.jobs.discovered} total active evaluated
           </span>
         </article>
         <article className="metric-card">
-          <span className="metric-label">Profile matches</span>
+          <span className="metric-label">Qualified jobs</span>
           <strong className="metric-value">{data.jobs.matching}</strong>
-          <span className="metric-caption">Qualified for your preferences</span>
+          <span className="metric-caption">
+            {data.jobs.needsReview} needs review · {data.jobs.notQualified} not qualified · {data.jobs.rejected ?? 0} rejected
+          </span>
+        </article>
+        <article className="metric-card">
+          <span className="metric-label">Awaiting approval</span>
+          <strong className="metric-value">
+            {data.applications.awaitingApproval}
+          </strong>
+          <span className="metric-caption">
+            Prepared for manual review before sending
+          </span>
         </article>
         <article className="metric-card">
           <span className="metric-label">Submitted</span>
           <strong className="metric-value">{data.applications.submitted}</strong>
-          <span className="metric-caption">Applications sent successfully</span>
+          <span className="metric-caption">
+            {data.applications.failed} failed · {data.applications.rejected ?? 0} rejected · {data.applications.inProgress} in progress
+          </span>
         </article>
-        <article className="metric-card">
-          <span className="metric-label">Prepared</span>
-          <strong className="metric-value">{data.applications.prepared}</strong>
-          <span className="metric-caption">Ready for an external portal</span>
-        </article>
+      </section>
+
+      <section className="content-card discovery-run-card" aria-label="Discovery execution tracking">
+        <div className="card-heading">
+          <div>
+            <p className="eyebrow">DISCOVERY RUNS & SOURCES</p>
+            <h2>Continuous discovery status</h2>
+          </div>
+          <span
+            className={`status-badge ${
+              data.automation.isActive ? "status-qualified" : "status-unqualified"
+            }`}
+          >
+            {data.automation.isActive ? "Active" : "Stopped"}
+          </span>
+        </div>
+
+        <div className="discovery-meta-grid">
+          <div>
+            <span className="metric-label">Last execution</span>
+            <strong>
+              {data.automation.lastRun
+                ? formatDate(data.automation.lastRun.startedAt, true)
+                : "No runs recorded yet"}
+            </strong>
+            {data.automation.lastRun && (
+              <span className="metric-caption">
+                Status: {data.automation.lastRun.status} ·{" "}
+                {data.automation.lastRun.totalFound} found,{" "}
+                {data.automation.lastRun.jobsMatched} qualified,{" "}
+                {data.automation.lastRun.applicationsPrepared} prepared
+              </span>
+            )}
+          </div>
+          <div>
+            <span className="metric-label">Next scheduled discovery</span>
+            <strong>
+              {data.automation.isActive && data.automation.nextRunAt
+                ? formatDate(data.automation.nextRunAt, true)
+                : data.automation.isActive
+                  ? "Queued / pending schedule"
+                  : "Stopped"}
+            </strong>
+            <span className="metric-caption">
+              Interval: every {data.automation.intervalMinutes} minutes
+            </span>
+          </div>
+        </div>
+
+        {data.automation.lastRun &&
+          data.automation.lastRun.sources.length > 0 && (
+            <div className="discovery-source-list">
+              {data.automation.lastRun.sources.map((source) => (
+                <div className="discovery-source-chip" key={source.name}>
+                  <strong>{source.name}</strong>
+                  <StatusBadge
+                    status={
+                      source.status === "succeeded"
+                        ? "submitted"
+                        : source.status === "failed"
+                          ? "failed"
+                          : "prepared"
+                    }
+                  />
+                  <span>{source.found} found</span>
+                </div>
+              ))}
+            </div>
+          )}
+        {data.automation.lastRun?.errorMessage && (
+          <Alert>{data.automation.lastRun.errorMessage}</Alert>
+        )}
       </section>
 
       <section className="dashboard-lower-grid">

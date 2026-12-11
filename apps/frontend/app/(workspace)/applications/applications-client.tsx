@@ -15,11 +15,20 @@ import {
 import {
   getApplications,
   markApplicationSubmitted,
+  rejectApplication,
+  restoreApplication,
   type ApplicationListing,
   type PaginatedResult,
 } from "@/lib/api";
 
-const statuses = ["", "in_progress", "submitted", "prepared", "failed"];
+const statuses = [
+  "",
+  "in_progress",
+  "submitted",
+  "prepared",
+  "rejected",
+  "failed",
+];
 
 const requestApplications = (page: number, status: string, search: string) => {
   const query = new URLSearchParams({ page: String(page), limit: "20" });
@@ -166,6 +175,72 @@ export default function ApplicationsClient() {
             ? requestError.message
             : "Reload the page to see the latest status."
         }`,
+      );
+    } finally {
+      setUpdatingApplicationId(null);
+    }
+  }
+
+  async function handleRejectApplication(application: ApplicationListing) {
+    const confirmation = await Swal.fire({
+      title: `Reject ${application.jobTitle}?`,
+      text: `Mark this application for ${application.company} as rejected. It will not be submitted, and future discovery runs will skip this job.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Reject application",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "veloce-swal-popup",
+        title: "veloce-swal-title",
+        htmlContainer: "veloce-swal-copy",
+        actions: "veloce-swal-actions",
+        confirmButton: "button button-primary",
+        cancelButton: "button button-secondary",
+      },
+    });
+
+    if (!confirmation.isConfirmed) return;
+
+    setActionError("");
+    setMessage("");
+    setUpdatingApplicationId(application.id);
+
+    try {
+      await rejectApplication(application.id);
+      setMessage(
+        `“${application.jobTitle}” at ${application.company} was marked as rejected.`,
+      );
+      setResult(await requestApplications(page, status, search));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to reject the application.",
+      );
+    } finally {
+      setUpdatingApplicationId(null);
+    }
+  }
+
+  async function handleRestoreApplication(application: ApplicationListing) {
+    setActionError("");
+    setMessage("");
+    setUpdatingApplicationId(application.id);
+
+    try {
+      await restoreApplication(application.id);
+      setMessage(
+        `“${application.jobTitle}” at ${application.company} was restored to awaiting approval.`,
+      );
+      setResult(await requestApplications(page, status, search));
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to restore the application.",
       );
     } finally {
       setUpdatingApplicationId(null);
@@ -353,6 +428,38 @@ export default function ApplicationsClient() {
                               : "Mark submitted"}
                           </button>
                         )}
+                      {(application.status === "prepared" ||
+                        application.status === "failed") &&
+                        !["queued", "running", "submitted"].includes(
+                          application.browserExecutionStatus,
+                        ) && (
+                          <button
+                            className="table-link table-action-button table-action-danger"
+                            disabled={updatingApplicationId === application.id}
+                            onClick={() =>
+                              void handleRejectApplication(application)
+                            }
+                            type="button"
+                          >
+                            {updatingApplicationId === application.id
+                              ? "Updating…"
+                              : "Reject"}
+                          </button>
+                        )}
+                      {application.status === "rejected" && (
+                        <button
+                          className="table-link table-action-button"
+                          disabled={updatingApplicationId === application.id}
+                          onClick={() =>
+                            void handleRestoreApplication(application)
+                          }
+                          type="button"
+                        >
+                          {updatingApplicationId === application.id
+                            ? "Updating…"
+                            : "Restore"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

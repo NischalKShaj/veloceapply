@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Swal from "sweetalert2";
 import { useEffect, useState } from "react";
 
 import {
@@ -10,7 +11,13 @@ import {
   PageHeader,
   StatusBadge,
 } from "@/components/workspace-ui";
-import { getJobDetails, type JobDetails } from "@/lib/api";
+import {
+  getJobDetails,
+  prepareJobApplication,
+  rejectJob,
+  restoreJob,
+  type JobDetails,
+} from "@/lib/api";
 
 const scoreLabels: [keyof JobDetails["breakdown"], string][] = [
   ["titleScore", "Role title"],
@@ -92,6 +99,11 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
   const [loadedJobId, setLoadedJobId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -144,6 +156,90 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
   const currentJob = isCurrentJobLoaded ? job : null;
   const currentError = isCurrentJobLoaded ? error : "";
 
+  async function handleReject() {
+    if (!currentJob) return;
+    const confirmation = await Swal.fire({
+      title: `Reject ${currentJob.title}?`,
+      text: `Mark ${currentJob.title} at ${currentJob.company} as rejected so it is excluded from automated application preparation.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Reject job",
+      cancelButtonText: "Cancel",
+      focusCancel: true,
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "veloce-swal-popup",
+        title: "veloce-swal-title",
+        htmlContainer: "veloce-swal-copy",
+        actions: "veloce-swal-actions",
+        confirmButton: "button button-primary",
+        cancelButton: "button button-secondary",
+      },
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setRejecting(true);
+    setActionError("");
+    try {
+      await rejectJob(currentJob.jobId);
+      setJob(await getJobDetails(jobId));
+      setLoadedJobId(jobId);
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to reject this job.",
+      );
+    } finally {
+      setRejecting(false);
+    }
+  }
+
+  async function handlePrepare() {
+    if (!currentJob) return;
+    setPreparing(true);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await prepareJobApplication(currentJob.jobId);
+      setActionMessage(
+        "Application prepared. Open it to review and approve before sending.",
+      );
+      setJob(await getJobDetails(jobId));
+      setLoadedJobId(jobId);
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to prepare this application.",
+      );
+    } finally {
+      setPreparing(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!currentJob) return;
+    setRestoring(true);
+    setActionError("");
+    setActionMessage("");
+    try {
+      await restoreJob(currentJob.jobId);
+      setActionMessage("Job restored to active evaluations.");
+      setJob(await getJobDetails(jobId));
+      setLoadedJobId(jobId);
+    } catch (requestError) {
+      setActionError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to restore this job.",
+      );
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -178,18 +274,21 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
                 <h2>{currentJob.title}</h2>
                 <p className="job-detail-company">{currentJob.company}</p>
               </div>
-              <span
-                className={`status-badge ${
-                  currentJob.isQualified
-                    ? "status-qualified"
-                    : "status-unqualified"
-                }`}
-              >
-                {currentJob.isQualified ? "Qualified" : "Not qualified"}
-              </span>
+              <div className="job-detail-badges">
+                {currentJob.isRejected && <StatusBadge status="rejected" />}
+                <StatusBadge
+                  status={
+                    currentJob.classification ??
+                    (currentJob.isQualified ? "qualified" : "not_qualified")
+                  }
+                />
+              </div>
             </div>
 
             <div className="job-meta">
+              {currentJob.source && (
+                <span className="plain-chip">Source: {currentJob.source}</span>
+              )}
               {currentJob.location.map((location) => (
                 <span className="plain-chip" key={location}>
                   {location}
@@ -295,10 +394,19 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
                 {currentJob.matchScore}%
               </strong>
               <p className="muted-copy">
-                {currentJob.isQualified
+                {currentJob.classification === "qualified" || currentJob.isQualified
                   ? "This job meets your saved eligibility criteria."
-                  : "This job does not meet all of your saved eligibility criteria."}
+                  : currentJob.classification === "needs_review"
+                    ? "This job partially matches your criteria or has undisclosed details — review before applying."
+                    : "This job does not meet all of your saved eligibility criteria."}
               </p>
+              {currentJob.reasons && currentJob.reasons.length > 0 && (
+                <ul className="reason-list" aria-label="Why this match score">
+                  {currentJob.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              )}
               <div className="job-detail-breakdown">
                 {scoreLabels.map(([key, label]) => {
                   const score = currentJob.breakdown[key];
@@ -332,17 +440,68 @@ export default function JobDetailsClient({ jobId }: { jobId: string }) {
                   {currentJob.application.resultMessage}
                 </p>
               )}
+              {!currentJob.isRejected && !currentJob.application && (
+                <button
+                  className="button button-primary button-wide"
+                  disabled={preparing}
+                  onClick={() => void handlePrepare()}
+                  type="button"
+                >
+                  {preparing ? "Preparing…" : "Prepare application"}
+                </button>
+              )}
+              {currentJob.application && (
+                <Link
+                  className="button button-primary button-wide"
+                  href={`/applications/${encodeURIComponent(currentJob.application.id)}`}
+                >
+                  Review prepared application
+                </Link>
+              )}
               <a
-                className="button button-primary button-wide"
+                className="button button-secondary button-wide"
                 href={currentJob.applicationUrl}
                 rel="noopener noreferrer"
                 target="_blank"
               >
                 {currentJob.application?.status === "prepared"
                   ? "Continue application"
-                  : "Open application"}
+                  : "Open posting"}
                 <span aria-hidden="true"> ↗</span>
               </a>
+              {actionError && <Alert>{actionError}</Alert>}
+              {actionMessage && <Alert type="success">{actionMessage}</Alert>}
+              {currentJob.isRejected ? (
+                <>
+                  <p className="muted-copy">
+                    Manually rejected
+                    {currentJob.rejectedAt
+                      ? ` on ${formatDate(currentJob.rejectedAt, true)}`
+                      : ""}
+                    .
+                  </p>
+                  <button
+                    className="button button-secondary button-wide"
+                    disabled={restoring}
+                    onClick={() => void handleRestore()}
+                    type="button"
+                  >
+                    {restoring ? "Restoring…" : "Restore job"}
+                  </button>
+                </>
+              ) : (
+                currentJob.application?.status !== "submitted" &&
+                currentJob.application?.status !== "in_progress" && (
+                  <button
+                    className="button button-danger button-wide"
+                    disabled={rejecting}
+                    onClick={() => void handleReject()}
+                    type="button"
+                  >
+                    {rejecting ? "Rejecting…" : "Reject job"}
+                  </button>
+                )
+              )}
             </section>
           </aside>
         </div>

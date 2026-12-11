@@ -6,8 +6,10 @@ import DiscoveryRunModel from "../models/discovery-run.model.js";
 import UserJobMatchModel from "../models/user-job-match.model.js";
 import ApplicationModel from "../models/application.model.js";
 import JobModel from "../models/job.model.js";
+import { User } from "../models/user.model.js";
 
 import ApplicationQuotaService from "./application-quota.service.js";
+import EmailSubmissionService from "./email-submission.service.js";
 import JobDiscoveryService from "./job-discovery.service.js";
 import JobIngestionService from "./job.service.js";
 import JobMatchingPipelineService from "./job-matching-pipeline.service.js";
@@ -44,6 +46,18 @@ vi.mock("../models/application.model.js", () => ({
 vi.mock("../models/job.model.js", () => ({
   default: {
     distinct: vi.fn(),
+  },
+}));
+
+vi.mock("../models/user.model.js", () => ({
+  User: {
+    findById: vi.fn(),
+  },
+}));
+
+vi.mock("./email-submission.service.js", () => ({
+  default: {
+    sendDiscoverySummaryEmail: vi.fn(),
   },
 }));
 
@@ -156,6 +170,16 @@ describe("AutomationOrchestratorService", () => {
       } as never,
     );
 
+    vi.mocked(User.findById).mockReturnValue({
+      select: vi.fn().mockResolvedValue({
+        name: "Nischal",
+        email: "nischal@example.com",
+      }),
+    } as never);
+    vi.mocked(
+      EmailSubmissionService.sendDiscoverySummaryEmail,
+    ).mockResolvedValue({ success: true, messageId: "summary-1" } as never);
+
     mockQualifiedMatches([]);
   });
 
@@ -239,6 +263,7 @@ describe("AutomationOrchestratorService", () => {
     expect(query).toMatchObject({
       userId: USER_ID,
       isQualified: true,
+      isRejected: { $ne: true },
       jobId: {
         $in: ["job-1", "job-2", "job-3"],
         $nin: ["job-1"],
@@ -332,5 +357,26 @@ describe("AutomationOrchestratorService", () => {
         }),
       },
     );
+  });
+
+  it("sends a discovery summary email after completing a run and ignores email failures", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(
+      EmailSubmissionService.sendDiscoverySummaryEmail,
+    ).mockRejectedValueOnce(new Error("SMTP unavailable"));
+
+    const result = await AutomationOrchestratorService.runAutomation(USER_ID);
+
+    expect(
+      EmailSubmissionService.sendDiscoverySummaryEmail,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientEmail: "nischal@example.com",
+        jobsFound: 10,
+        qualifiedCount: 5,
+        applicationsPrepared: 0,
+      }),
+    );
+    expect(result.discovery.jobsFound).toBe(10);
   });
 });

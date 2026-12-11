@@ -2,17 +2,9 @@
 
 // importing the required modules
 import { Request, Response } from "express";
-import { z } from "zod";
+import { UserProfileUpdateSchema } from "validators";
 
 import UserService from "../service/user.service.js";
-
-const profileSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  email: z.string().trim().email(),
-});
-const autoSubmitSchema = z
-  .object({ autoSubmitEnabled: z.boolean() })
-  .strict();
 
 class UserController {
   getProfile = async (req: Request, res: Response): Promise<void> => {
@@ -49,7 +41,7 @@ class UserController {
       return;
     }
 
-    const validation = profileSchema.safeParse(req.body);
+    const validation = UserProfileUpdateSchema.safeParse(req.body);
     if (!validation.success) {
       res.status(400).json({
         success: false,
@@ -93,52 +85,6 @@ class UserController {
       res.status(500).json({
         success: false,
         message: "Failed to update profile",
-      });
-    }
-  };
-
-  setAutoSubmitEnabled = async (
-    req: Request,
-    res: Response,
-  ): Promise<void> => {
-    if (!req.userId) {
-      res.status(401).json({ success: false, message: "Unauthorized" });
-      return;
-    }
-
-    const validation = autoSubmitSchema.safeParse(req.body);
-    if (!validation.success) {
-      res.status(400).json({
-        success: false,
-        message: "autoSubmitEnabled must be a boolean",
-        errors: validation.error.flatten(),
-      });
-      return;
-    }
-
-    try {
-      const profile = await UserService.setAutoSubmitEnabled(
-        req.userId,
-        validation.data.autoSubmitEnabled,
-      );
-      if (!profile) {
-        res.status(404).json({ success: false, message: "User not found" });
-        return;
-      }
-
-      res.status(200).json({
-        success: true,
-        message: "Automatic submission preference updated",
-        data: profile,
-      });
-    } catch (error) {
-      console.error(
-        "[UserController] Automatic submission preference update failed:",
-        error,
-      );
-      res.status(500).json({
-        success: false,
-        message: "Failed to update automatic submission preference",
       });
     }
   };

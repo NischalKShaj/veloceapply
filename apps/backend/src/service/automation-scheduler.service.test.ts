@@ -39,12 +39,12 @@ describe("AutomationSchedulerService", () => {
     mocks.closeQueue.mockResolvedValue(undefined);
   });
 
-  it("schedules continuous discovery every 45 minutes by default", async () => {
+  it("schedules continuous discovery every 4 hours (240 minutes) by default", async () => {
     await AutomationSchedulerService.scheduleDiscoveryRun(USER_ID);
 
     expect(mocks.upsertJobScheduler).toHaveBeenCalledWith(
       `automation-daily-${USER_ID}`,
-      { every: 45 * 60_000 },
+      { every: 240 * 60_000 },
       {
         name: "run-automation",
         data: { userId: USER_ID },

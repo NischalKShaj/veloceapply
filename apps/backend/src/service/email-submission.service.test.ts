@@ -73,4 +73,37 @@ describe("EmailSubmissionService", () => {
     );
     expect(result).toEqual({ success: true, messageId: "mail-123" });
   });
+
+  it("sends a discovery summary email with job count and source breakdown", async () => {
+    const runAt = new Date("2026-12-11T05:30:00.000Z");
+
+    const result = await EmailSubmissionService.sendDiscoverySummaryEmail({
+      recipientEmail: "candidate@example.com",
+      recipientName: "Nischal",
+      jobsFound: 14,
+      jobsInserted: 5,
+      jobsUpdated: 9,
+      qualifiedCount: 3,
+      applicationsPrepared: 1,
+      intervalMinutes: 240,
+      sources: [
+        { name: "adzuna", status: "succeeded", found: 10 },
+        { name: "remotive", status: "succeeded", found: 4 },
+      ],
+      runAt,
+    });
+
+    expect(mocks.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "candidate@example.com",
+        subject: "VeloceApply Discovery Run: Found 14 jobs (3 qualified)",
+        text: expect.stringContaining("Total jobs found: 14"),
+      }),
+    );
+    expect(mocks.sendMail.mock.calls[0][0].text).toContain(
+      "every 4 hours (240 minutes)",
+    );
+    expect(mocks.sendMail.mock.calls[0][0].text).toContain("adzuna: 10 found");
+    expect(result).toEqual({ success: true, messageId: "mail-123" });
+  });
 });

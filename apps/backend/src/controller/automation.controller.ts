@@ -5,7 +5,9 @@ import type { Request, Response } from "express";
 
 import AutomationQueue from "../queue/automation.queue.js";
 import CandidatePreferencesService from "../service/candidate.service.js";
-import AutomationSchedulerService from "../service/automation-scheduler.service.js";
+import AutomationSchedulerService, {
+  DEFAULT_DISCOVERY_INTERVAL_MINUTES,
+} from "../service/automation-scheduler.service.js";
 
 class AutomationController {
   async start(req: Request, res: Response) {
@@ -78,7 +80,9 @@ class AutomationController {
         data: {
           jobId,
           status: "queued",
-          intervalMinutes: preferences.discoveryIntervalMinutes ?? 45,
+          intervalMinutes:
+            preferences.discoveryIntervalMinutes ??
+            DEFAULT_DISCOVERY_INTERVAL_MINUTES,
         },
       });
     } catch (error) {

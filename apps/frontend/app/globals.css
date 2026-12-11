@@ -362,6 +362,17 @@ button:disabled {
   border-color: #b9d1c2;
 }
 
+.button-danger {
+  background: #fff;
+  border-color: #efc4c2;
+  color: #a1433e;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #fff5f5;
+  border-color: #d98985;
+}
+
 .button-quiet {
   background: transparent;
   color: #68766f;
@@ -649,7 +660,7 @@ button:disabled {
   border-radius: 10px;
   display: grid;
   gap: 12px;
-  grid-template-columns: 1.25fr 1fr 0.65fr 1fr auto;
+  grid-template-columns: 1.15fr 0.95fr 0.6fr 0.9fr 0.9fr auto;
   margin-bottom: 22px;
   padding: 15px;
 }
@@ -844,9 +855,20 @@ button:disabled {
   color: #236d4b;
 }
 
-.status-unqualified {
+.status-unqualified,
+.status-not_qualified {
   background: #fff3d8;
   color: #8a641c;
+}
+
+.status-needs_review {
+  background: #edf0ff;
+  color: #4a5d9c;
+}
+
+.status-rejected {
+  background: #ffeded;
+  color: #a1433e;
 }
 
 .status-remote,
@@ -945,6 +967,14 @@ button:disabled {
   display: flex;
   gap: 16px;
   justify-content: space-between;
+}
+
+.job-detail-badges {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
 }
 
 .job-detail-heading h2 {
@@ -1123,6 +1153,10 @@ button:disabled {
   border: 0;
   margin-left: 10px;
   padding: 0;
+}
+
+.table-action-danger {
+  color: #a1433e;
 }
 
 .compact-field {
@@ -1982,4 +2016,49 @@ button:disabled {
   .job-detail-facts {
     grid-template-columns: 1fr;
   }
+}
+
+.discovery-run-card {
+  margin-bottom: 18px;
+}
+
+.discovery-meta-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 14px;
+}
+
+.discovery-meta-grid strong {
+  display: block;
+  font-size: 14px;
+  margin: 4px 0;
+}
+
+.discovery-source-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.discovery-source-chip {
+  align-items: center;
+  background: #f7f9f8;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: inline-flex;
+  font-size: 11px;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.reason-list {
+  color: var(--muted);
+  display: grid;
+  font-size: 11px;
+  gap: 4px;
+  line-height: 1.5;
+  margin: 0;
+  padding-left: 16px;
 }
